@@ -3,3 +3,7 @@
 .DS_Store
 Thumbs.db
 .vscode/
+
+output/dom.html
+output/chrome.log
+output/v2-*.png
