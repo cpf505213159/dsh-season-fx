@@ -1,0 +1,37 @@
+{
+  "name": "dsh-season-fx",
+  "version": "1.0.0",
+  "description": "四季氛围特效插件（Season Atmosphere FX for DSH）：纯 Canvas 粒子引擎，春有樱瓣/蝴蝶/燕子，夏有阵雨/青蛙/萤火/蜻蜓，秋有随风翻飞的黄叶与大雁，冬有飘雪/雪人与极光流星。右下角悬浮胶囊可一键切换季节或跟随自然季节。唯美动漫感、零依赖、不影响 UI 操作。",
+  "type": "module",
+  "main": "lib/index.js",
+  "files": [
+    "lib/index.js",
+    "lib/season-fx.js",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "keywords": [
+    "deepseek",
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "plugin",
+    "effect",
+    "season",
+    "snow",
+    "sakura",
+    "canvas",
+    "氛围",
+    "特效",
+    "四季",
+    "飘雪"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

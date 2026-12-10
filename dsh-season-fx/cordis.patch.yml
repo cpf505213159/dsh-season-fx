@@ -1,0 +1,16 @@
+# ============================================================================
+# dsh-season-fx —— DSH bundle patch
+# ----------------------------------------------------------------------------
+# 本文件把「四季氛围特效」宿主插件插入 Web profile 的配置树。
+# 该插件会在页面 index.html 里注入一条 <script>，从 /dsh-season/season-fx.js
+# 提供的那份纯 Canvas 引擎自启动，从而在 DSH 界面上叠加四季氛围特效。
+#
+# 安装方式（二选一）：
+#   dsh plugin --profile web add link:<本目录绝对路径>     # 本地开发
+#   dsh plugin --profile web add dsh-season-fx             # 发布到 registry 后
+# 然后重启 `dsh web` 即可生效（改 season-fx.js 后只需硬刷新页面）。
+# ============================================================================
+
+- insert:
+    - id: dsh-season-fx
+      name: dsh-season-fx
