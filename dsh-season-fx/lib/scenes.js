@@ -529,8 +529,8 @@
     var rad = Math.max(s.width * 0.52, 420);
     var pulse = 0.88 + 0.12 * Math.sin(st.time * 0.55);
     var rg = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
-    rg.addColorStop(0, 'rgba(' + gc[0] + ',' + gc[1] + ',' + gc[2] + ',' + ((isDark ? 0.12 : 0.14) * pulse * dayFade) + ')');
-    rg.addColorStop(0.55, 'rgba(' + gc[0] + ',' + gc[1] + ',' + gc[2] + ',' + ((isDark ? 0.04 : 0.05) * dayFade) + ')');
+    rg.addColorStop(0, 'rgba(' + gc[0] + ',' + gc[1] + ',' + gc[2] + ',' + ((isDark ? 0.06 : 0.075) * pulse * dayFade) + ')');
+    rg.addColorStop(0.55, 'rgba(' + gc[0] + ',' + gc[1] + ',' + gc[2] + ',' + ((isDark ? 0.02 : 0.028) * dayFade) + ')');
     rg.addColorStop(1, 'rgba(' + gc[0] + ',' + gc[1] + ',' + gc[2] + ',0)');
     ctx.fillStyle = rg;
     ctx.fillRect(s.left, s.top, s.width, s.height);
@@ -838,6 +838,16 @@
     function triggerEvent(name) {
       if (lastState && lastState.reducedMotion) return;
       var s = lastState ? lastState.layout.stage : { left: 0, top: 0, right: 1280, bottom: 800, width: 1280, height: 800 };
+      if (name === 'hover') {
+        var hpal = lastState ? getPalette(lastState, 'spring') : null;
+        for (var hb = 0; hb < butterflies.length; hb++) {
+          var hbf = butterflies[hb];
+          hbf.vy = (hbf.vy || 0) - rand(12, 26);
+          if (motes.length < 88) motes.push({ x: hbf.x + rand(-8, 8), y: hbf.y + rand(-6, 6), vx: rand(-26, 26), vy: rand(-42, -14), life: 0, max: rand(0.8, 1.4), sz: rand(4.5, 7.5), col: hpal ? hpal.moteB : '248,200,226', ph: rand(0, TAU), seed: rand(0, 99) });
+        }
+        wind.triggerSurge(0.18, s.width);
+        return;
+      }
       if (name === 'gust' || name === 'gale' || name === 'blossom_gust') {
         weather.forceState('blossom_gust', true);
         prevPhase = weather.getPhase();
@@ -1514,6 +1524,16 @@
       if (lastState && lastState.reducedMotion) return;
       var s = lastState ? lastState.layout.stage : { left: 0, top: 0, right: 1280, bottom: 800, width: 1280, height: 800 };
       var comp = lastState ? lastState.layout.composer : null;
+      if (name === 'hover') {
+        if (frog) { frog.croak = 1; frog.startle = Math.max(frog.startle || 0, 0.6); }
+        if (dragonfly) {
+          var dfLeft = dragonfly.x < s.left + s.width * 0.5;
+          dragonfly.tx = dfLeft ? s.right - 120 : s.left + 120;
+          dragonfly.ty = clamp(comp ? comp.top - 16 : s.bottom - 96, s.top + 80, s.bottom - 48);
+          dragonfly.phase = 'dart';
+        }
+        return;
+      }
       if (name === 'rain') {
         weather.forceState('rain', true);
         prevPhase = weather.getPhase();
@@ -2368,6 +2388,11 @@
     function triggerEvent(name) {
       if (lastState && lastState.reducedMotion) return;
       var s = lastState ? lastState.layout.stage : { left: 0, top: 0, right: 1280, bottom: 800, width: 1280, height: 800 };
+      if (name === 'hover') {
+        if (geese) geese.boost = Math.max(geese.boost || 0, 0.6);
+        else spawnLeaf(s, false, rand(s.left, s.right * 0.6), rand(s.top + 40, s.bottom * 0.6));
+        return;
+      }
       if (name === 'gust' || name === 'gale') {
         var isGale = name === 'gale';
         weather.forceState('gale', true);
@@ -2878,6 +2903,11 @@
     function triggerEvent(name) {
       if (lastState && lastState.reducedMotion) return;
       var s = lastState ? lastState.layout.stage : { left: 0, top: 0, right: 1280, bottom: 800, width: 1280, height: 800 };
+      if (name === 'hover') {
+        blinkTimer = 0.06;
+        emoteBubbles.push({ text: '♥', x: snowmanX + 14, y: s.bottom - 104, vx: rand(-6, 10), vy: -22, life: 1.6, max: 1.6, sz: 13, col: '#ffb8ce' });
+        return;
+      }
       if (name === 'blizzard' || name === 'storm' || name === 'gust') {
         weather.forceState('blizzard', true);
         prevPhase = weather.getPhase();
@@ -3095,16 +3125,16 @@
       ctx.save();
       var glowG = ctx.createLinearGradient(0, y - 16, 0, y + 10);
       glowG.addColorStop(0, 'rgba(176,214,255,0)');
-      glowG.addColorStop(0.55, 'rgba(170,210,255,' + (0.22 * f) + ')');
+      glowG.addColorStop(0.55, 'rgba(170,210,255,' + (0.11 * f) + ')');
       glowG.addColorStop(1, 'rgba(170,210,255,0)');
       ctx.fillStyle = glowG;
       ctx.fillRect(comp.left, y - 16, comp.width, 26);
 
       var frostSp = st.bank.get('frostCorner');
-      drawSprite(ctx, frostSp, comp.left - 2, y - 3, 0.72, 0.72, 0, 0.82 * f);
-      drawSprite(ctx, frostSp, comp.right + 2, y - 3, -0.72, 0.72, 0, 0.82 * f);
+      drawSprite(ctx, frostSp, comp.left - 2, y - 3, 0.72, 0.72, 0, 0.5 * f);
+      drawSprite(ctx, frostSp, comp.right + 2, y - 3, -0.72, 0.72, 0, 0.5 * f);
 
-      var ridgeH = 5.5 + 4.8 * f;
+      var ridgeH = 4.0 + 3.2 * f;
       ctx.beginPath(); ctx.moveTo(left, y + 1);
       var segs = 7;
       for (var i = 0; i < segs; i++) {
@@ -3127,7 +3157,7 @@
         for (var pi = 0; pi < snowPile.length; pi++) {
           var pf = snowPile[pi];
           var px = left + pf.tNorm * w;
-          var pr = Math.min(8.5, pf.r * pf.life);
+          var pr = Math.min(6.4, pf.r * pf.life);
           ctx.moveTo(px - pr, y + 1);
           ctx.arc(px, y + 1, pr, Math.PI, 0);
         }

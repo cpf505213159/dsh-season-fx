@@ -73,7 +73,7 @@
     },
     dark: {
       spring: {
-        tint: [255, 188, 218], glow: [255, 178, 212], ray: [255, 230, 188],
+        tint: [255, 188, 218], glow: [255, 170, 208], ray: [255, 230, 188],
         petalA: '#f9bfd4', petalB: '#ffe6f0', petalC: '#ffffff', petalStroke: 'rgba(255, 220, 234, 0.28)',
         leafA: '#82d296', leafB: '#caf5ba', leafStroke: 'rgba(202, 250, 212, 0.28)',
         branchOut: '#705862', branchMain: '#9e818a', branchHi: 'rgba(255, 230, 238, 0.34)',
@@ -85,7 +85,7 @@
         windRibbon: 'rgba(255, 216, 236, 0.26)', sparkle: '255,244,252'
       },
       summer: {
-        tint: [130, 212, 246], glow: [122, 220, 236], rainMist: [134, 196, 236], stormMist: [74, 102, 148],
+        tint: [130, 212, 246], glow: [110, 216, 238], rainMist: [134, 196, 236], stormMist: [74, 102, 148],
         rainStroke: 'rgba(176, 228, 255, 0.46)', rainHighlight: 'rgba(244, 252, 255, 0.85)',
         stormRain: 'rgba(166, 220, 255, 0.58)', lightning: '#f4f8ff', lightningGlow: 'rgba(196, 224, 255, 0.72)',
         ripple: 'rgba(176, 230, 255, 0.50)', droplet: 'rgba(196, 238, 255, 0.74)',
@@ -97,7 +97,7 @@
         moteA: '164,230,250', moteB: '255,236,142', bokeh: ['164,228,250', '255,238,162', '255,255,255']
       },
       autumn: {
-        tint: [255, 196, 138], glow: [250, 180, 118], ray: [255, 212, 154],
+        tint: [255, 196, 138], glow: [252, 170, 104], ray: [255, 212, 154],
         windRibbon: 'rgba(255, 214, 168, 0.26)', galeRibbon: 'rgba(255, 206, 148, 0.38)',
         branchOut: '#765e56', branchMain: '#a2867c', branchHi: 'rgba(255, 224, 192, 0.34)',
         ginkgoA: '#ffda78', ginkgoB: '#fff2b8', ginkgoInk: 'rgba(255, 234, 182, 0.32)',
@@ -109,7 +109,7 @@
         sparkle: '255,232,186'
       },
       winter: {
-        tint: [164, 206, 255], glow: [148, 198, 255], blizzardMist: [176, 212, 252],
+        tint: [164, 206, 255], glow: [138, 190, 255], blizzardMist: [176, 212, 252],
         branchOut: '#6c7e9c', branchMain: '#98aecb', branchHi: 'rgba(232, 244, 255, 0.56)',
         berryA: '#f7a6b4', berryB: '#ffe0e6',
         snowCore: '#d2e8ff', snowMid: '#edf6ff', snowHighlight: '#ffffff',

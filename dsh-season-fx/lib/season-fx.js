@@ -100,6 +100,12 @@
     this._onKeyDown = this._handleKeyDown.bind(this);
     this._onClick = this._handleClick.bind(this);
     this._onMouseMove = this._handleMouseMove.bind(this);
+
+    // 光标柔光 / 点击星屑迸发 / UI 区域挖空缓存（v3.1 灵动化）
+    this._bursts = [];
+    this._uiRects = null;
+    this._uiRectMs = 0;
+    this._hoverMs = 0;
   }
 
   function isInteractiveUiElement(el) {
@@ -363,6 +369,7 @@
     if (isInteractiveUiElement(el)) return;
     if (typeof ev.clientX === 'number' && typeof ev.clientY === 'number') {
       this.triggerClick(ev.clientX, ev.clientY);
+      this._spawnBurst(ev.clientX, ev.clientY);
     }
   };
 
@@ -384,6 +391,16 @@
     if (Math.hypot(vx, vy) < 220 || now - this._lastBrushMs < 90) return;
     this._lastBrushMs = now;
     this.triggerEdgeBrush(x, y, vx, vy);
+
+    // 悬停唤醒：光标在内容区游走、靠近底部小动物时低频"惊动"一次（2.4s 冷却）
+    if (now - this._hoverMs > 2400 && y > this.state.height * 0.42) {
+      var compH = this.state.layout && this.state.layout.composer;
+      var overUiH = compH && x >= compH.left - 24 && x <= compH.right + 24 && y >= compH.top - 24 && y <= compH.bottom + 24;
+      if (!overUiH && Math.hypot(vx, vy) < 1000) {
+        this._hoverMs = now;
+        if (this.scene && typeof this.scene.triggerEvent === 'function') this.scene.triggerEvent('hover');
+      }
+    }
   };
 
   Engine.prototype._start = function () {
@@ -423,6 +440,20 @@
     // 衰减鼠标速度向量
     this.state.mouse.vx *= Math.pow(0.08, dt);
     this.state.mouse.vy *= Math.pow(0.08, dt);
+
+    // 点击星屑迸发：物理更新（重力 + 阻尼），生命结束即回收
+    if (this._bursts.length) {
+      var bs = this._bursts;
+      for (var bi = bs.length - 1; bi >= 0; bi--) {
+        var bp = bs[bi];
+        bp.life += dt;
+        bp.vy += 120 * dt;
+        bp.x += bp.vx * dt;
+        bp.y += bp.vy * dt;
+        bp.vx *= Math.pow(0.6, dt);
+        if (bp.life >= bp.max) bs.splice(bi, 1);
+      }
+    }
 
     if (this.fade < 1) {
       this.fade = Math.min(1, this.fade + dt / 0.45);
@@ -468,11 +499,233 @@
       ctx.save();
       ctx.globalAlpha = this.fade;
       this.scene.renderBack(ctx, this.state);
+      this._drawTimeAmbience(ctx);
       this.scene.renderFront(ctx, this.state);
+      this._drawCornerAccents(ctx);
       ctx.restore();
     }
 
+    // 灵动层：光标柔光 + 点击星屑（在场景之上）
+    this._drawAura(ctx);
+    this._drawBursts(ctx);
+
+    // 关键修复：把输入框与任何打开的菜单/弹层从特效层柔和挖空，
+    // 避免白色光晕/霜层"挡住"正文与交互控件。
+    this._maskUi(ctx);
+
     if (clipped) ctx.restore();
+  };
+
+  Engine.prototype._seasonRGB = function () {
+    switch (this.resolvedSeason()) {
+      case 'spring': return [255, 183, 206];
+      case 'summer': return [150, 224, 255];
+      case 'autumn': return [255, 196, 120];
+      default: return [200, 226, 255];
+    }
+  };
+
+  Engine.prototype._spawnBurst = function (x, y) {
+    if (!this.enabled || this.state.reducedMotion) return;
+    var c = this._seasonRGB();
+    var n = 9 + Math.floor(Math.random() * 4);
+    for (var i = 0; i < n; i++) {
+      var a = Math.random() * Math.PI * 2, sp = 36 + Math.random() * 96;
+      this._bursts.push({
+        x: x, y: y,
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 26,
+        life: 0, max: 0.5 + Math.random() * 0.6,
+        r: 1.2 + Math.random() * 2.4, c: c, tw: Math.random() * 6
+      });
+    }
+    if (this._bursts.length > 200) this._bursts.splice(0, this._bursts.length - 200);
+  };
+
+  Engine.prototype._collectUiRects = function () {
+    var now = global.performance ? global.performance.now() : Date.now();
+    if (this._uiRects && now - this._uiRectMs < 220) return this._uiRects;
+    this._uiRectMs = now;
+    var list = [];
+    var comp = this.state.layout && this.state.layout.composer;
+    if (comp) list.push({ l: comp.left - 6, t: comp.top - 6, r: comp.right + 6, b: comp.bottom + 6, rad: Math.min(comp.radius || 14, 22) });
+    var doc = global.document;
+    if (doc && doc.querySelectorAll) {
+      var sel = '[role="menu"],[role="dialog"],[role="listbox"],[role="tooltip"],[role="menuitem"],[data-radix-popper-content-wrapper]';
+      var els = doc.querySelectorAll(sel);
+      for (var i = 0; i < els.length && i < 24; i++) {
+        var el = els[i];
+        if (!el || !el.getBoundingClientRect) continue;
+        var r = el.getBoundingClientRect();
+        if (!r || r.width < 24 || r.height < 16) continue;
+        list.push({ l: r.left - 4, t: r.top - 4, r: r.right + 4, b: r.bottom + 4, rad: 10 });
+      }
+    }
+    this._uiRects = list;
+    return list;
+  };
+
+  Engine.prototype._roundRectPath = function (ctx, x, y, w, h, r) {
+    if (typeof ctx.arcTo !== 'function') {
+      ctx.beginPath();
+      if (typeof ctx.rect === 'function') ctx.rect(x, y, w, h); else { ctx.moveTo(x, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + h); ctx.lineTo(x, y + h); ctx.closePath(); }
+      return;
+    }
+    var rr = Math.max(0, Math.min(r, w * 0.5, h * 0.5));
+    ctx.beginPath();
+    ctx.moveTo(x + rr, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rr);
+    ctx.arcTo(x + w, y + h, x, y + h, rr);
+    ctx.arcTo(x, y + h, x, y, rr);
+    ctx.arcTo(x, y, x + w, y, rr);
+    ctx.closePath();
+  };
+
+  Engine.prototype._drawAura = function (ctx) {
+    var m = this.state.mouse;
+    if (!m.active || this.state.reducedMotion) return;
+    var stg = this.state.layout && this.state.layout.stage;
+    if (!stg || m.x < stg.left || m.x > stg.left + stg.width || m.y < stg.top || m.y > stg.top + stg.height) return;
+    var comp = this.state.layout && this.state.layout.composer;
+    if (comp && m.x >= comp.left - 20 && m.x <= comp.right + 20 && m.y >= comp.top - 20 && m.y <= comp.bottom + 20) return;
+    var c = this._seasonRGB();
+    var rad = 130 + 18 * Math.sin(this.state.time * 1.6);
+    var g = ctx.createRadialGradient(m.x, m.y, 0, m.x, m.y, rad);
+    g.addColorStop(0, 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0.10)');
+    g.addColorStop(0.5, 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0.035)');
+    g.addColorStop(1, 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0)');
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(m.x, m.y, rad, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+
+  Engine.prototype._drawBursts = function (ctx) {
+    if (!this._bursts.length) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (var i = 0; i < this._bursts.length; i++) {
+      var p = this._bursts[i];
+      var t = p.life / p.max;
+      var al = Math.max(0, 1 - t);
+      var c = p.c;
+      var tw = 0.6 + 0.4 * Math.sin(this.state.time * 10 + p.tw);
+      ctx.globalAlpha = al * tw;
+      var r = p.r * (1 - t * 0.5);
+      ctx.fillStyle = 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',1)';
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - r);
+      ctx.quadraticCurveTo(p.x, p.y, p.x + r * 0.85, p.y);
+      ctx.quadraticCurveTo(p.x, p.y, p.x, p.y + r);
+      ctx.quadraticCurveTo(p.x, p.y, p.x - r * 0.85, p.y);
+      ctx.quadraticCurveTo(p.x, p.y, p.x, p.y - r);
+      ctx.fill();
+    }
+    ctx.restore();
+  };
+
+  Engine.prototype._maskUi = function (ctx) {
+    var list = this._collectUiRects();
+    if (!list.length) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.fillStyle = '#000';
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i];
+      var w = r.r - r.l, h = r.b - r.t;
+      if (w <= 0 || h <= 0) continue;
+      this._roundRectPath(ctx, r.l, r.t, w, h, r.rad || 10);
+      ctx.fill();
+    }
+    ctx.restore();
+  };
+
+  Engine.prototype._spawnSendBurst = function () {
+    var comp = this.state.layout && this.state.layout.composer;
+    if (!comp || this.state.reducedMotion) return;
+    var c = this._seasonRGB();
+    var y = comp.top - 2;
+    for (var i = 0; i < 16; i++) {
+      this._bursts.push({
+        x: comp.left + Math.random() * comp.width, y: y,
+        vx: (Math.random() - 0.5) * 90, vy: -60 - Math.random() * 120,
+        life: 0, max: 0.8 + Math.random() * 0.7, r: 1.4 + Math.random() * 2.6, c: c, tw: Math.random() * 6
+      });
+    }
+    if (this._bursts.length > 240) this._bursts.splice(0, this._bursts.length - 240);
+  };
+
+  Engine.prototype._drawTimeAmbience = function (ctx) {
+    if (this.state.reducedMotion) return;
+    var s = this.state.layout && this.state.layout.stage;
+    var dn = this.state.dayNight;
+    if (!s || !dn) return;
+    var season = this.resolvedSeason();
+    var dusk = dn.duskness || 0, night = dn.nightness || 0;
+    var day = (dn.daylight != null ? dn.daylight : 0.7);
+    if (night > 0.02) {
+      ctx.save();
+      var g = ctx.createLinearGradient(s.left, s.top, s.left, s.bottom);
+      g.addColorStop(0, 'rgba(18,26,54,' + (0.10 * night) + ')');
+      g.addColorStop(1, 'rgba(10,14,30,' + (0.035 * night) + ')');
+      ctx.fillStyle = g; ctx.fillRect(s.left, s.top, s.width, s.height);
+      if (season === 'winter') {
+        ctx.globalCompositeOperation = 'lighter';
+        var ag = ctx.createLinearGradient(s.left, s.top, s.right, s.top + s.height * 0.34);
+        ag.addColorStop(0, 'rgba(120,255,214,0)');
+        ag.addColorStop(0.5, 'rgba(120,240,220,' + (0.075 * night) + ')');
+        ag.addColorStop(1, 'rgba(150,180,255,0)');
+        ctx.fillStyle = ag; ctx.fillRect(s.left, s.top, s.width, s.height * 0.36);
+      }
+      ctx.restore();
+    }
+    if (dusk > 0.05) {
+      ctx.save();
+      var a = (season === 'autumn' ? 0.10 : 0.06) * dusk;
+      var dg = ctx.createLinearGradient(s.left, s.bottom, s.left, s.top + s.height * 0.5);
+      dg.addColorStop(0, 'rgba(255,168,104,' + a + ')');
+      dg.addColorStop(1, 'rgba(255,168,104,0)');
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = dg; ctx.fillRect(s.left, s.top + s.height * 0.5, s.width, s.height * 0.5);
+      ctx.restore();
+    }
+    var ph = dn.phase != null ? dn.phase : 0.5;
+    if (day > 0.15 && dusk < 0.42 && night < 0.3 && ph > 0.08 && ph < 0.38) {
+      var mc = season === 'spring' ? '255,220,232' : season === 'summer' ? '210,240,250' : season === 'autumn' ? '255,226,190' : '205,230,255';
+      var mg = ctx.createLinearGradient(s.left, s.bottom, s.left, s.top + s.height * 0.55);
+      mg.addColorStop(0, 'rgba(' + mc + ',0.10)');
+      mg.addColorStop(1, 'rgba(' + mc + ',0)');
+      ctx.save(); ctx.fillStyle = mg; ctx.fillRect(s.left, s.top + s.height * 0.55, s.width, s.height * 0.45); ctx.restore();
+    }
+  };
+
+  Engine.prototype._drawCornerAccents = function (ctx) {
+    if (this.state.reducedMotion) return;
+    var s = this.state.layout && this.state.layout.stage;
+    if (!s) return;
+    var c = this._seasonRGB();
+    var t = this.state.time;
+    var corners = [[s.left + 30, s.top + 30, 1], [s.left + s.width - 30, s.top + 30, -1]];
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (var i = 0; i < 2; i++) {
+      var cx = corners[i][0], cy = corners[i][1], dir = corners[i][2];
+      var sway = Math.sin(t * 0.6 + i * 1.7) * 4;
+      var rad = 72;
+      var g = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
+      g.addColorStop(0, 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0.06)');
+      g.addColorStop(1, 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.fill();
+      for (var k = 0; k < 3; k++) {
+        var px = cx + dir * (10 + k * 9) + sway * 0.3;
+        var py = cy + 8 + k * 7;
+        ctx.fillStyle = 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + (0.22 - k * 0.05) + ')';
+        ctx.beginPath(); ctx.arc(px, py, 2.2 - k * 0.4, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    ctx.restore();
   };
 
   Engine.prototype.setSeason = function (s) {
@@ -525,6 +778,7 @@
   Engine.prototype.triggerSend = function () {
     if (this.enabled && this.scene && typeof this.scene.onSend === 'function') {
       this.scene.onSend();
+      this._spawnSendBurst();
     }
   };
 
