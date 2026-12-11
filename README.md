@@ -1,6 +1,18 @@
 # dsh-season-fx · 唯美动漫风四季氛围特效 (v3)
 
+<p align="center">
+  <img src="assets/icon.png" width="96" alt="dsh-season-fx icon" />
+</p>
+
 给 DSH（Web 端与 Electron 桌面端）叠加一层类似 **Google Antigravity (Frost & Snow Dust)** 的「唯美日系动漫风」四季氛围特效。纯浏览器矢量 `Path2D` + Canvas 2D 分层引擎，**零外部依赖、零构建、离线可用、免疫严格 CSP**。
+
+## 效果预览
+
+| 🌸 春 · 樱枝与燕蝶 | 🌧️ 夏 · 阵雨与荷蛙 |
+| :---: | :---: |
+| ![Spring](output/preview-spring.png) | ![Summer](output/preview-summer.png) |
+| **🍂 秋 · 阵风与红枫大雁** | **❄️ 冬 · 霜雪输入框与雪人** |
+| ![Autumn](output/preview-autumn.png) | ![Winter](output/preview-winter.png) |
 
 **v3 设计**：**边框 + 输入框聚光构图**，自动识别聊天区与输入框边界（支持开放 Shadow DOM、侧边栏与右下角挂件避让），自动适配浅色 / 深色主题，中间正文阅读区始终通透不挡字。
 
