@@ -174,7 +174,7 @@ test('Task 2: ControlPill uses inline styles only (zero <style> tags), docks top
 
   assert.equal(env.createdTags.includes('STYLE'), false, 'CSP safety: ControlPill must not inject <style> tags')
   assert.equal(pill.el.style.position, 'fixed')
-  assert.equal(pill.el.style.top, '14px')
+  assert.ok(parseInt(pill.el.style.top, 10) >= 64, 'ControlPill must sit below DSH top header bar to avoid overlapping header buttons')
   assert.equal(pill.el.style.right, '16px')
 
   const springBtn = pill.el.querySelector('[data-season="spring"]')

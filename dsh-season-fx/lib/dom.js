@@ -476,11 +476,19 @@
     var pos = opts.position === 'bottom-right' ? 'bottom-right' : 'top-right';
     var rs = root.style;
     rs.position = 'fixed';
-    if (pos === 'bottom-right') {
+    var viewH = global.innerHeight || 800;
+    var viewW = global.innerWidth || 1280;
+    var defaultTop = Math.min(168, Math.max(64, Math.round(viewH * 0.22)));
+    var savedPos = (opts.persist !== false) ? (loadPrefs().pillPos || null) : null;
+    if (savedPos && typeof savedPos.top === 'number' && typeof savedPos.right === 'number') {
+      rs.top = Math.min(Math.max(8, savedPos.top), Math.max(8, viewH - 44)) + 'px';
+      rs.right = Math.min(Math.max(8, savedPos.right), Math.max(8, viewW - 44)) + 'px';
+    } else if (pos === 'bottom-right') {
       rs.bottom = '16px';
       rs.right = '16px';
     } else {
-      rs.top = '14px';
+      // 避开 DSH 顶栏按钮与右上角树枝，稳居右侧空白天幕区
+      rs.top = defaultTop + 'px';
       rs.right = '16px';
     }
     rs.zIndex = '9999';
@@ -493,7 +501,7 @@
     rs.fontSize = '12px';
     rs.lineHeight = '1';
     rs.userSelect = 'none';
-    rs.opacity = '0.44';
+    rs.opacity = '0.52';
     rs.transition = 'opacity 0.25s ease, transform 0.25s ease, background 0.25s ease';
     rs.backdropFilter = 'blur(12px)';
     rs.webkitBackdropFilter = 'blur(12px)';
@@ -501,15 +509,15 @@
     rs.flexWrap = 'wrap';
     rs.pointerEvents = 'auto';
 
-    // 折叠态图标触发钮
+    // 折叠态图标触发钮（支持按住拖拽换位）
     var badge = doc.createElement('button');
     badge.setAttribute('type', 'button');
     badge.setAttribute('data-action', 'expand');
-    badge.setAttribute('title', '四季氛围特效');
+    badge.setAttribute('title', '四季氛围特效（可拖拽移动位置）');
     var bs = badge.style;
     bs.border = '0';
     bs.background = 'transparent';
-    bs.cursor = 'pointer';
+    bs.cursor = 'grab';
     bs.padding = '4px 6px';
     bs.borderRadius = '999px';
     bs.fontSize = '13px';
@@ -634,12 +642,55 @@
       toggleBtn.style.color = dark ? '#9fb0c8' : '#737c89';
     }
 
-    function onEnter() { state.expanded = true; applyStyles(); }
-    function onLeave() { state.expanded = false; applyStyles(); }
+    var dragging = false;
+    var dragMoved = false;
+    var dragStartX = 0, dragStartY = 0, dragOrigTop = 0, dragOrigRight = 0;
+
+    function onEnter() { if (!dragging) { state.expanded = true; applyStyles(); } }
+    function onLeave() { if (!dragging) { state.expanded = false; applyStyles(); } }
     function onBadgeClick(ev) {
+      if (dragMoved) { dragMoved = false; return; }
       if (ev && ev.stopPropagation) ev.stopPropagation();
       state.expanded = !state.expanded;
       applyStyles();
+    }
+    function onMouseDown(ev) {
+      if (!ev || ev.button !== 0) return;
+      // 点击内部季节/音效/隐藏按钮时不抢占普通点击，仅拖拽超过 5px 才进入拖动
+      dragging = true;
+      dragMoved = false;
+      dragStartX = ev.clientX;
+      dragStartY = ev.clientY;
+      var rect = root.getBoundingClientRect ? root.getBoundingClientRect() : null;
+      var W = global.innerWidth || 1280;
+      dragOrigTop = rect ? rect.top : (parseFloat(rs.top) || defaultTop);
+      dragOrigRight = rect ? Math.max(8, W - rect.right) : (parseFloat(rs.right) || 16);
+    }
+    function onMouseMove(ev) {
+      if (!dragging || !ev) return;
+      var dx = ev.clientX - dragStartX;
+      var dy = ev.clientY - dragStartY;
+      if (!dragMoved && Math.hypot(dx, dy) < 5) return;
+      dragMoved = true;
+      var W = global.innerWidth || 1280;
+      var H = global.innerHeight || 800;
+      var nextTop = Math.round(Math.min(Math.max(8, dragOrigTop + dy), Math.max(8, H - 44)));
+      var nextRight = Math.round(Math.min(Math.max(8, dragOrigRight - dx), Math.max(8, W - 44)));
+      rs.bottom = '';
+      rs.top = nextTop + 'px';
+      rs.right = nextRight + 'px';
+    }
+    function onMouseUp() {
+      if (!dragging) return;
+      dragging = false;
+      if (dragMoved && opts.persist !== false) {
+        var cur = loadPrefs();
+        cur.pillPos = { top: parseFloat(rs.top) || defaultTop, right: parseFloat(rs.right) || 16 };
+        savePrefs(cur);
+      }
+      if (dragMoved) {
+        global.setTimeout(function () { dragMoved = false; }, 0);
+      }
     }
     function onDocClick(ev) {
       if (!state.expanded) return;
@@ -657,10 +708,15 @@
 
     root.addEventListener('mouseenter', onEnter);
     root.addEventListener('mouseleave', onLeave);
+    root.addEventListener('mousedown', onMouseDown);
     badge.addEventListener('click', onBadgeClick);
     if (doc.addEventListener) {
       doc.addEventListener('click', onDocClick);
       doc.addEventListener('keydown', onDocKey);
+    }
+    if (global.addEventListener) {
+      global.addEventListener('mousemove', onMouseMove, { passive: true });
+      global.addEventListener('mouseup', onMouseUp, { passive: true });
     }
 
     applyStyles();
@@ -679,10 +735,15 @@
       destroy: function () {
         root.removeEventListener('mouseenter', onEnter);
         root.removeEventListener('mouseleave', onLeave);
+        root.removeEventListener('mousedown', onMouseDown);
         badge.removeEventListener('click', onBadgeClick);
         if (doc.removeEventListener) {
           doc.removeEventListener('click', onDocClick);
           doc.removeEventListener('keydown', onDocKey);
+        }
+        if (global.removeEventListener) {
+          global.removeEventListener('mousemove', onMouseMove);
+          global.removeEventListener('mouseup', onMouseUp);
         }
         if (root.parentNode) root.parentNode.removeChild(root);
       }

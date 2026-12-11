@@ -130,7 +130,10 @@
 
   Engine.prototype._save = function () {
     if (!this.persist || !NS.dom) return;
-    NS.dom.savePrefs({ season: this.season, enabled: this.enabled });
+    var cur = NS.dom.loadPrefs() || {};
+    cur.season = this.season;
+    cur.enabled = this.enabled;
+    NS.dom.savePrefs(cur);
   };
 
   Engine.prototype.attach = function () {
@@ -211,6 +214,7 @@
         audio: this.audio ? this.audio.isEnabled() : false,
         theme: this.state.theme,
         position: this.pillPosition,
+        persist: this.persist,
         onSeason: function (nextSeason) { self.setSeason(nextSeason); },
         onToggle: function (nextEnabled) { self.setEnabled(nextEnabled); },
         onAudio: function (nextAudio) { self.setAudioEnabled(nextAudio); }
