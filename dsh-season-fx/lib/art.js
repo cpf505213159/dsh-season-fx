@@ -949,6 +949,30 @@
     return (d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600) / 24;
   }
 
+  /* ---------- 真实日期节日与深夜陪伴检测（零依赖纯离线计算） ---------- */
+  function getCalendarEvent(date) {
+    var d = date || new Date();
+    var m = d.getMonth() + 1;
+    var day = d.getDate();
+    var hr = d.getHours();
+    var min = d.getMinutes();
+    var isChristmas = (m === 12 && day >= 24 && day <= 26);
+    var isNewYear = (m === 12 && day === 31 && hr >= 22) || (m === 1 && day === 1 && hr <= 3);
+    // 朔望月周期估算满月（基准满月：2024-09-17T19:34Z，周期 29.530588 天）
+    var synodicDays = 29.530588;
+    var refMs = Date.UTC(2024, 8, 17, 19, 34, 0);
+    var diffDays = (d.getTime() - refMs) / 86400000;
+    var lunarFrac = ((diffDays % synodicDays) + synodicDays) % synodicDays;
+    var isFullMoon = lunarFrac <= 1.2 || lunarFrac >= (synodicDays - 1.2);
+    var isLateNight = (hr === 23 && min >= 30) || hr < 4;
+    return {
+      isChristmas: isChristmas,
+      isNewYear: isNewYear,
+      isFullMoon: isFullMoon,
+      isLateNight: isLateNight
+    };
+  }
+
   function createDayNightCycle(opts) {
     opts = opts || {};
     var cycleSeconds = Math.max(20, Number(opts.cycleSeconds) || 210);
@@ -1464,6 +1488,65 @@
         } catch (e) {}
         return true;
       },
+      playFurin: function () {
+        if (!enabled || suspended) return false;
+        if (!ensureGraph() || !ctx || !ctx.createOscillator) return false;
+        try {
+          var t0 = ctx.currentTime;
+          var freqs = [1318.5, 2093.0, 2637.0];
+          for (var i = 0; i < freqs.length; i++) {
+            var osc = ctx.createOscillator();
+            var g = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freqs[i], t0);
+            g.gain.setValueAtTime(0.001, t0);
+            g.gain.linearRampToValueAtTime(0.065 / (i + 1), t0 + 0.01);
+            g.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.72 - i * 0.12);
+            osc.connect(g); g.connect(masterGain);
+            osc.start(t0); osc.stop(t0 + 0.75);
+          }
+        } catch (e) {}
+        return true;
+      },
+      playBird: function () {
+        if (!enabled || suspended) return false;
+        if (!ensureGraph() || !ctx || !ctx.createOscillator) return false;
+        try {
+          var t0 = ctx.currentTime;
+          for (var i = 0; i < 2; i++) {
+            var osc = ctx.createOscillator();
+            var g = ctx.createGain();
+            var ts = t0 + i * 0.11;
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(2450 + i * 220, ts);
+            osc.frequency.exponentialRampToValueAtTime(3450 + i * 180, ts + 0.075);
+            g.gain.setValueAtTime(0.001, ts);
+            g.gain.linearRampToValueAtTime(0.055, ts + 0.015);
+            g.gain.exponentialRampToValueAtTime(0.001, ts + 0.09);
+            osc.connect(g); g.connect(masterGain);
+            osc.start(ts); osc.stop(ts + 0.10);
+          }
+        } catch (e) {}
+        return true;
+      },
+      playSnowStep: function () {
+        if (!enabled || suspended) return false;
+        if (!ensureGraph() || !ctx || !ctx.createBufferSource) return false;
+        try {
+          var t0 = ctx.currentTime;
+          var src = ctx.createBufferSource();
+          src.buffer = ensureNoiseBuffer(ctx);
+          var flt = ctx.createBiquadFilter();
+          flt.type = 'bandpass'; flt.frequency.value = 1850; flt.Q.value = 1.4;
+          var g = ctx.createGain();
+          g.gain.setValueAtTime(0.001, t0);
+          g.gain.linearRampToValueAtTime(0.10, t0 + 0.012);
+          g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.065);
+          src.connect(flt); flt.connect(g); g.connect(masterGain);
+          src.start(t0, Math.random() * 1.2, 0.08);
+        } catch (e) {}
+        return true;
+      },
       destroy: function () {
         clearSuspendTimer();
         enabled = false;
@@ -1479,6 +1562,7 @@
     PALETTES: PALETTES,
     SPRITE_KEYS: SPRITE_KEYS,
     WEATHER_TABLES: WEATHER_TABLES,
+    getCalendarEvent: getCalendarEvent,
     createNoise2D: createNoise2D,
     createWindField: createWindField,
     createDayNightCycle: createDayNightCycle,

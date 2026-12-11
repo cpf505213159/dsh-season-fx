@@ -103,12 +103,15 @@
     this._onKeyDown = this._handleKeyDown.bind(this);
     this._onClick = this._handleClick.bind(this);
     this._onMouseMove = this._handleMouseMove.bind(this);
+    this._onMouseDown = this._handleMouseDown.bind(this);
+    this._onMouseUp = this._handleMouseUp.bind(this);
 
-    // 光标柔光 / 点击星屑迸发 / UI 区域挖空缓存（v3.1 灵动化）
+    // 光标柔光 / 点击星屑迸发 / 长按聚力 / UI 区域挖空缓存
     this._bursts = [];
     this._uiRects = null;
     this._uiRectMs = 0;
     this._hoverMs = 0;
+    this._holdDown = null;
   }
 
   function isInteractiveUiElement(el) {
@@ -237,6 +240,16 @@
     this.state.onChime = function () {
       if (self.audio) self.audio.playChime();
     };
+    this.state.onFurin = function () {
+      if (self.audio) self.audio.playFurin();
+    };
+    this.state.onBird = function () {
+      if (self.audio) self.audio.playBird();
+    };
+    this.state.onSnowStep = function () {
+      if (self.audio) self.audio.playSnowStep();
+    };
+    this.state.calendar = art.getCalendarEvent ? art.getCalendarEvent() : { isChristmas: false, isNewYear: false, isFullMoon: false, isLateNight: false };
 
     this._syncCanvasSize();
     this.scene = scenes.createScene(this.resolvedSeason());
@@ -267,6 +280,8 @@
     global.document.addEventListener('keydown', this._onKeyDown, true);
     global.document.addEventListener('click', this._onClick, { passive: true });
     global.document.addEventListener('mousemove', this._onMouseMove, { passive: true });
+    global.document.addEventListener('mousedown', this._onMouseDown, { passive: true });
+    global.document.addEventListener('mouseup', this._onMouseUp, { passive: true });
 
     try {
       if (global.matchMedia) {
@@ -368,6 +383,30 @@
     var txt = typeof el.value === 'string' ? el.value : (el.textContent || '');
     if (!txt || !txt.trim()) return;
     this.triggerSend();
+  };
+
+  Engine.prototype._handleMouseDown = function (ev) {
+    this._uiRectMs = 0;
+    if (!this.enabled || this.state.reducedMotion || !this.scene || !ev || ev.button !== 0) return;
+    var el = resolveEventTarget(ev);
+    if (isInteractiveUiElement(el)) { this._holdDown = null; return; }
+    this._holdDown = {
+      x: ev.clientX,
+      y: ev.clientY,
+      t: global.performance ? global.performance.now() : Date.now()
+    };
+  };
+
+  Engine.prototype._handleMouseUp = function (ev) {
+    this._uiRectMs = 0;
+    if (!this._holdDown || !ev) return;
+    var hd = this._holdDown;
+    this._holdDown = null;
+    if (!this.enabled || this.state.reducedMotion || !this.scene) return;
+    var now = global.performance ? global.performance.now() : Date.now();
+    if (now - hd.t >= 550 && Math.hypot(ev.clientX - hd.x, ev.clientY - hd.y) <= 14) {
+      this.triggerHoldBurst(ev.clientX, ev.clientY);
+    }
   };
 
   Engine.prototype._handleClick = function (ev) {
@@ -876,6 +915,14 @@
     return false;
   };
 
+  Engine.prototype.triggerHoldBurst = function (x, y) {
+    if (this.enabled && this.scene && typeof this.scene.onHoldBurst === 'function' && isFinite(x) && isFinite(y)) {
+      this._spawnBurst(x, y);
+      return !!this.scene.onHoldBurst(x, y);
+    }
+    return false;
+  };
+
   Engine.prototype.setTheme = function (t) {
     this.themeMode = (t === 'light' || t === 'dark') ? t : 'auto';
     this._syncTheme();
@@ -931,6 +978,8 @@
       global.document.removeEventListener('keydown', this._onKeyDown, true);
       global.document.removeEventListener('click', this._onClick);
       global.document.removeEventListener('mousemove', this._onMouseMove);
+      global.document.removeEventListener('mousedown', this._onMouseDown);
+      global.document.removeEventListener('mouseup', this._onMouseUp);
     }
     if (this._domReadyCb && global.document && global.document.removeEventListener) {
       global.document.removeEventListener('DOMContentLoaded', this._domReadyCb);
@@ -951,6 +1000,10 @@
     this.state.onLightning = null;
     this.state.onCroak = null;
     this.state.onChime = null;
+    this.state.onFurin = null;
+    this.state.onBird = null;
+    this.state.onSnowStep = null;
+    this._holdDown = null;
   };
 
   global.SeasonFX = {
@@ -971,6 +1024,7 @@
     triggerSend: function () { if (inst) inst.triggerSend(); },
     triggerClick: function (x, y) { return inst ? inst.triggerClick(x, y) : false; },
     triggerEdgeBrush: function (x, y, vx, vy) { return inst ? inst.triggerEdgeBrush(x, y, vx, vy) : false; },
+    triggerHoldBurst: function (x, y) { return inst ? inst.triggerHoldBurst(x, y) : false; },
     triggerEvent: function (name) { if (inst) inst.triggerEvent(name); },
     getState: function () { return inst ? inst.getState() : null; },
     unmount: function () { if (inst) { inst.unmount(); inst = null; } },

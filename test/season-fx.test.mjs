@@ -1023,3 +1023,69 @@ test('v9: Intensity toggle (subtle/normal), spring glass wind chime, summer weep
 
   SFX.unmount()
 })
+
+test('v10: Four-season micro-creatures (titmouse/koi/cat/snow-bunny), calendar events, hold-bursts, and Web Audio extensions', () => {
+  const env = createMockEnv({ width: 1440, height: 900, dpr: 2 })
+  installMockAudioContext(env.window)
+  const { document } = env
+
+  const comp = document.createElement('div')
+  comp.setAttribute('class', 'composer')
+  comp._rect = { left: 270, top: 752, right: 1170, bottom: 874, width: 900, height: 122 }
+  comp._computedStyle.borderRadius = '18px'
+  document.body.appendChild(comp)
+
+  env.runFile(join(LIB_DIR, 'art.js'))
+  env.runFile(join(LIB_DIR, 'dom.js'))
+  env.runFile(join(LIB_DIR, 'scenes.js'))
+  env.runFile(join(LIB_DIR, 'season-fx.js'))
+
+  // 1) Calendar event detection
+  const { getCalendarEvent, createWeatherAudio } = env.window.__DSH_SEASON_FX__.art
+  assert.equal(getCalendarEvent(new Date(2026, 11, 25, 14, 0)).isChristmas, true)
+  assert.equal(getCalendarEvent(new Date(2026, 11, 31, 23, 45)).isNewYear, true)
+  assert.equal(getCalendarEvent(new Date(2026, 11, 31, 23, 45)).isLateNight, true)
+  assert.equal(getCalendarEvent(new Date('2024-09-17T19:34:00Z')).isFullMoon, true)
+
+  // 2) Web Audio extensions (playFurin, playBird, playSnowStep)
+  const audio = createWeatherAudio()
+  audio.setEnabled(true)
+  assert.equal(audio.playSnowStep(), true)
+  audio.destroy()
+
+  const SFX = env.window.SeasonFX
+  SFX.mount({ season: 'spring', theme: 'light', timeOfDay: 'day', controls: false, persist: false })
+
+  // 3) Spring titmouse click + hold-burst sakura vortex
+  const sp = SFX.instance.scene.getDebugState()
+  assert.equal(SFX.triggerClick(sp.titmouseX, sp.titmouseY), true, 'clicking spring titmouse must register hit')
+  assert.ok(SFX.instance.scene.getDebugState().titmouseHop > 0.5)
+  const petalsBefore = SFX.instance.scene.getDebugState().petals
+  assert.equal(SFX.triggerHoldBurst(600, 320), true)
+  assert.ok(SFX.instance.scene.getDebugState().petals > petalsBefore)
+
+  // 4) Summer corner koi click + hold-burst rainbow mist halo
+  SFX.setSeason('summer')
+  const su = SFX.instance.scene.getDebugState()
+  assert.equal(SFX.triggerClick(su.koiX, su.koiY), true, 'clicking corner koi must boost swim')
+  assert.ok(SFX.instance.scene.getDebugState().koiBoost > 0.5)
+  assert.equal(SFX.triggerHoldBurst(640, 320), true)
+  assert.ok(SFX.instance.scene.getDebugState().mistHalos >= 1)
+
+  // 5) Autumn pampas ginger cat click + hold-burst golden swirl
+  SFX.setSeason('autumn')
+  const au = SFX.instance.scene.getDebugState()
+  assert.equal(SFX.triggerClick(au.catX, au.catY - 6), true, 'clicking autumn ginger cat must perk ears')
+  assert.ok(SFX.instance.scene.getDebugState().catPerk > 0.5)
+  assert.equal(SFX.triggerHoldBurst(640, 320), true)
+
+  // 6) Winter snow-bunny click + hold-burst diamond starburst
+  SFX.setSeason('winter')
+  const wi = SFX.instance.scene.getDebugState()
+  assert.equal(SFX.triggerClick(wi.snowmanX - 44, 900 - 14), true, 'clicking winter snow-bunny must make it hop')
+  assert.ok(SFX.instance.scene.getDebugState().bunnyHop > 0.5)
+  assert.equal(SFX.triggerHoldBurst(640, 320), true)
+  assert.ok(SFX.instance.scene.getDebugState().burstStars >= 10)
+
+  SFX.unmount()
+})
