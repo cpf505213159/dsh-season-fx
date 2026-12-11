@@ -1,7 +1,7 @@
 {
   "name": "dsh-season-fx",
-  "version": "2.0.0",
-  "description": "四季氛围特效插件（Season Atmosphere FX for DSH v3）：日系唯美动漫风零依赖插件，边框与输入框聚光构图，自动适配浅/深色主题。春有樱枝花丛/彩蝶/燕子，夏有间歇阵雨/涟漪/荷叶青蛙/萤火/蜻蜓，秋有阵风银杏红枫/大雁，冬有仿 Google Antigravity 霜雪输入框/六角雪花/红围巾小雪人。",
+  "version": "2.1.0",
+  "description": "四季氛围特效插件（Season Atmosphere FX for DSH v4）：淡雅二次元动漫水彩风零依赖插件，骨骼风场动画与纯氛围粒子，自动适配浅/深色主题。春有樱枝花丛/彩蝶/燕子，夏有阵雨与偶尔雷暴雨/涟漪/荷叶青蛙/萤火/蜻蜓，秋有枫枝银杏与偶尔大风/大雁，冬有仿 Google Antigravity 霜雪输入框/六角雪花与偶尔暴风雪/飘带雪人。",
   "type": "module",
   "main": "lib/index.js",
   "files": [

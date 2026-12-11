@@ -1,7 +1,7 @@
 {
   "name": "dsh-season-fx",
-  "version": "2.0.0",
-  "description": "Anime-style four-season ambient overlay plugin for DSH (spring cherry blossoms/butterflies/swallows, summer rain/frog/fireflies, autumn gusting leaves/geese, winter frosted composer/snowflakes/snowman).",
+  "version": "2.1.0",
+  "description": "Airy pastel 2D anime four-season ambient overlay plugin for DSH: skeletal swaying cherry branches/butterflies/swallows, summer rain & occasional thunderstorms/frog/fireflies, autumn gusting leaves & gales/geese, winter frosted composer/snowflakes/blizzards/rope-scarf snowman.",
   "type": "module",
   "main": "dsh-season-fx/lib/index.js",
   "license": "MIT",

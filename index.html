@@ -78,8 +78,11 @@
     <button data-theme="light">☀ 浅色</button>
     <button data-theme="dark">🌙 深色</button>
     <span class="sep"></span>
-    <button data-ev="rain">触发阵雨</button>
-    <button data-ev="gust">触发阵风</button>
+    <button data-ev="gust">🍃 春风</button>
+    <button data-ev="rain">🌧 阵雨</button>
+    <button data-ev="storm">⛈ 雷暴雨</button>
+    <button data-ev="gale">🌬 大风</button>
+    <button data-ev="blizzard">🌨 暴风雪</button>
   </div>
 
   <div class="stage">
@@ -90,7 +93,7 @@
       <span class="review">审查</span>
     </div>
     <div class="msg">
-      <p>已为 DSH 启用「唯美日系动漫风 · 四季氛围特效 v3」，画面边缘与输入框将随四时自然流转，正中阅读区保持清晰通透。</p>
+      <p>已为 DSH 启用「唯美淡雅动漫风 · 四季氛围特效 v4」，画面边缘与输入框将随四时自然流转，正中阅读区保持清晰通透。</p>
     </div>
     <div class="taskline">1 个任务正在运行 · 支持浅/深色自动切换</div>
     <div class="icons">
@@ -161,8 +164,10 @@
       document.querySelectorAll('.toolbar [data-ev]').forEach(function (b) {
         b.addEventListener('click', function () {
           var name = b.dataset.ev;
-          if (name === 'rain' && season !== 'summer') { season = 'summer'; SeasonFX.setSeason('summer'); syncButtons(); }
-          if (name === 'gust' && season !== 'autumn') { season = 'autumn'; SeasonFX.setSeason('autumn'); syncButtons(); }
+          if (name === 'gust' && season !== 'spring') { season = 'spring'; SeasonFX.setSeason('spring'); syncButtons(); }
+          if ((name === 'rain' || name === 'storm') && season !== 'summer') { season = 'summer'; SeasonFX.setSeason('summer'); syncButtons(); }
+          if (name === 'gale' && season !== 'autumn') { season = 'autumn'; SeasonFX.setSeason('autumn'); syncButtons(); }
+          if (name === 'blizzard' && season !== 'winter') { season = 'winter'; SeasonFX.setSeason('winter'); syncButtons(); }
           SeasonFX.triggerEvent(name);
         });
       });

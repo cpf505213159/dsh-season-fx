@@ -521,3 +521,56 @@ test('Final Fix 2: reducedMotion skips mid-air swallows, geese, and dragonfly in
   au.triggerEvent('gust')
   assert.equal(au.getDebugState().gust, 0, 'reducedMotion autumn must ignore triggerEvent(gust)')
 })
+
+test('v4: art.js exports unified noise2D & windField and scenes support summer thunderstorm, autumn gale, and winter blizzard', () => {
+  const env = createMockEnv()
+  env.runFile(join(LIB_DIR, 'art.js'))
+  env.runFile(join(LIB_DIR, 'scenes.js'))
+
+  const { createWindField } = env.window.__DSH_SEASON_FX__.art
+  assert.equal(typeof createWindField, 'function', 'art.js v4 must export createWindField')
+  const wf = createWindField()
+  wf.triggerSurge(1, 1440)
+  wf.update(0.2, 1.0, 1440)
+  const sample = wf.at(200, 300, 1.0)
+  assert.ok(Array.isArray(sample) && Number.isFinite(sample[0]) && Number.isFinite(sample[1]))
+
+  const { createScene } = env.window.__DSH_SEASON_FX__.scenes
+
+  // Summer thunderstorm (雷暴雨)
+  const suState = makeSceneState(env)
+  const su = createScene('summer')
+  su.init(suState)
+  su.triggerEvent('storm')
+  for (let i = 0; i < 20; i++) { suState.time += 0.05; su.update(0.05, suState) }
+  const suDbg = su.getDebugState()
+  assert.equal(suDbg.weatherPhase, 'storm', 'summer must enter storm phase on triggerEvent(storm)')
+  assert.ok(suDbg.stormIntensity > 0.6, 'stormIntensity must be active during thunderstorm')
+  assert.ok(suDbg.rainIntensity > 0.85, 'thunderstorm must drive heavy rain')
+
+  // Autumn gale (大风)
+  const auState = makeSceneState(env)
+  const au = createScene('autumn')
+  au.init(auState)
+  au.triggerEvent('gale')
+  for (let i = 0; i < 20; i++) { auState.time += 0.05; au.update(0.05, auState) }
+  const auDbg = au.getDebugState()
+  assert.ok(auDbg.gust > 0.75, 'autumn gale must surge wind intensity above 0.75')
+  assert.ok(auDbg.ribbons >= 1, 'autumn gale must spawn visible wind ribbons')
+
+  // Winter blizzard (暴风雪)
+  const wiState = makeSceneState(env)
+  const wi = createScene('winter')
+  wi.init(wiState)
+  wi.triggerEvent('blizzard')
+  for (let i = 0; i < 20; i++) { wiState.time += 0.05; wi.update(0.05, wiState) }
+  const wiDbg = wi.getDebugState()
+  assert.ok(wiDbg.blizzardIntensity > 0.6, 'winter must enter blizzard intensity on triggerEvent(blizzard)')
+
+  // Reduced motion blocks storm, gale, and blizzard
+  const rmState = makeSceneState(env, { reducedMotion: true })
+  const suRm = createScene('summer'); suRm.init(rmState); suRm.triggerEvent('storm')
+  assert.equal(suRm.getDebugState().stormIntensity, 0, 'reducedMotion must suppress thunderstorm')
+  const wiRm = createScene('winter'); wiRm.init(rmState); wiRm.triggerEvent('blizzard')
+  assert.equal(wiRm.getDebugState().blizzardIntensity, 0, 'reducedMotion must suppress blizzard')
+})

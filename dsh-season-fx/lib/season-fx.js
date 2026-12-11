@@ -83,8 +83,6 @@
     this._onTick = this._tick.bind(this);
     this._onVis = this._vis.bind(this);
     this._onResize = this._resize.bind(this);
-    this._onMouseMove = this._mouseMove.bind(this);
-    this._onMouseLeave = this._mouseLeave.bind(this);
     this._onRmChange = this._rmChange.bind(this);
   }
 
@@ -161,8 +159,6 @@
     }
 
     global.addEventListener('resize', this._onResize, { passive: true });
-    global.addEventListener('mousemove', this._onMouseMove, { passive: true });
-    global.addEventListener('mouseleave', this._onMouseLeave, { passive: true });
     global.document.addEventListener('visibilitychange', this._onVis);
 
     try {
@@ -208,26 +204,6 @@
     if (this.anchor) this.state.layout = this.anchor.measure();
     if (this.scene && this.scene.resize) this.scene.resize(this.state);
     this._render();
-  };
-
-  Engine.prototype._mouseMove = function (ev) {
-    if (!ev) return;
-    var m = this.state.mouse;
-    var x = typeof ev.clientX === 'number' ? ev.clientX : m.x;
-    var y = typeof ev.clientY === 'number' ? ev.clientY : m.y;
-    if (m.active) {
-      m.vx = (x - m.x) * 14;
-      m.vy = (y - m.y) * 14;
-    }
-    m.x = x;
-    m.y = y;
-    m.active = true;
-  };
-
-  Engine.prototype._mouseLeave = function () {
-    this.state.mouse.active = false;
-    this.state.mouse.vx = 0;
-    this.state.mouse.vy = 0;
   };
 
   Engine.prototype._rmChange = function (ev) {
@@ -286,6 +262,15 @@
     var H = this.state.height;
     ctx.clearRect(0, 0, W, H);
 
+    var stg = this.state.layout && this.state.layout.stage;
+    var clipped = !!(stg && (stg.left > 0 || stg.right < W || stg.top > 0 || stg.bottom < H));
+    if (clipped) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(stg.left, stg.top, stg.width, stg.height);
+      ctx.clip();
+    }
+
     if (this.prevScene && this.fade < 1) {
       ctx.save();
       ctx.globalAlpha = 1 - this.fade;
@@ -300,6 +285,8 @@
       this.scene.renderFront(ctx, this.state);
       ctx.restore();
     }
+
+    if (clipped) ctx.restore();
   };
 
   Engine.prototype.setSeason = function (s) {
@@ -365,8 +352,6 @@
     if (this.themeDetector) { this.themeDetector.stop(); this.themeDetector = null; }
     if (this.pill) { this.pill.destroy(); this.pill = null; }
     global.removeEventListener('resize', this._onResize);
-    global.removeEventListener('mousemove', this._onMouseMove);
-    global.removeEventListener('mouseleave', this._onMouseLeave);
     if (global.document) global.document.removeEventListener('visibilitychange', this._onVis);
     if (this.rmMql && this.rmMql.removeEventListener) {
       try { this.rmMql.removeEventListener('change', this._onRmChange); } catch (e) {}
