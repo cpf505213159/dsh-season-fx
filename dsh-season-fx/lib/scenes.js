@@ -712,14 +712,41 @@
     ctx.restore();
   }
 
+  /* ---------- 共享顶角水彩树冠柔云底衬（增加远景枝叶纵深感，严格留在顶角留白） ---------- */
+  function drawCanopyWash(ctx, st, isDark, rgbA, rgbB, alphaScale) {
+    var s = st.layout.stage;
+    var as = alphaScale === undefined ? 1 : alphaScale;
+    ctx.save();
+    var puffs = [
+      [s.left + 42, s.top + 36, 118, rgbA],
+      [s.left + 132, s.top + 28, 92, rgbB],
+      [s.left + 68, s.top + 102, 84, rgbB],
+      [s.right - 46, s.top + 34, 112, rgbA],
+      [s.right - 134, s.top + 26, 86, rgbB],
+      [s.right - 72, s.top + 96, 78, rgbB]
+    ];
+    for (var i = 0; i < puffs.length; i++) {
+      var pf = puffs[i];
+      var g = ctx.createRadialGradient(pf[0], pf[1], 6, pf[0], pf[1], pf[2]);
+      var al = (isDark ? 0.14 : 0.22) * as;
+      g.addColorStop(0, 'rgba(' + pf[3] + ',' + al + ')');
+      g.addColorStop(0.55, 'rgba(' + pf[3] + ',' + (al * 0.45) + ')');
+      g.addColorStop(1, 'rgba(' + pf[3] + ',0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(pf[0], pf[1], pf[2], 0, TAU); ctx.fill();
+    }
+    ctx.restore();
+  }
+
   /* ---------- 共享骨骼树枝生成与随风逐节渲染 ---------- */
   function buildSkeletalTree(ox, oy, dir, baseLen, baseW, maxDepth, itemFactory) {
     function grow(node) {
-      var cnt = node.depth === 0 ? 2 : node.depth === 1 ? 3 : 4;
-      for (var i = 0; i < cnt; i++) node.items.push(itemFactory(rand(0.28, 0.96), node.depth, false));
+      var cnt = node.depth === 0 ? 3 : node.depth === 1 ? 4 : 5;
+      for (var i = 0; i < cnt; i++) node.items.push(itemFactory(rand(0.24, 0.96), node.depth, false));
       if (node.depth >= maxDepth) {
         node.items.push(itemFactory(1.0, node.depth, true));
-        node.items.push(itemFactory(0.84, node.depth, true));
+        node.items.push(itemFactory(0.86, node.depth, true));
+        node.items.push(itemFactory(0.70, node.depth, true));
         return;
       }
       var k = node.depth === 0 ? 3 : 2;
@@ -728,8 +755,8 @@
         var droop = 0.20 + node.depth * 0.08;
         var ch = {
           rel: f * rand(0.84, 1.16) + (dir > 0 ? droop : -droop) * rand(0.5, 1.0),
-          len: node.len * rand(0.60, 0.77),
-          w: Math.max(1.2, node.w * 0.62),
+          len: node.len * rand(0.62, 0.78),
+          w: Math.max(1.3, node.w * 0.64),
           depth: node.depth + 1,
           bend: rand(-0.16, 0.16),
           ph: rand(0, TAU),
@@ -754,10 +781,11 @@
     return { root: root, ox: ox, oy: oy, dir: dir };
   }
 
-  function renderSkeletalTrees(ctx, trees, wind, st, pal, isDark, drawList) {
+  function renderSkeletalTrees(ctx, trees, wind, st, pal, isDark, drawList, opts) {
     drawList.length = 0;
     var s = st.layout.stage;
     var rm = st.reducedMotion;
+    var snowCap = !!(opts && opts.snowCap);
     ctx.save();
     ctx.lineCap = 'round';
     var baseAlpha = ctx.globalAlpha;
@@ -773,12 +801,30 @@
       var cx = (x + ex) * 0.5 - Math.sin(ang) * b;
       var cy = (y + ey) * 0.5 + Math.cos(ang) * b;
 
-      ctx.globalAlpha = baseAlpha * (isDark ? 0.78 : 0.75);
+      ctx.globalAlpha = baseAlpha * (isDark ? 0.84 : 0.80);
       ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(cx, cy, ex, ey);
-      ctx.strokeStyle = pal.branchOut; ctx.lineWidth = n.w + 1.2; ctx.stroke();
-      ctx.strokeStyle = pal.branchMain; ctx.lineWidth = n.w * 0.78; ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(x, y - n.w * 0.15); ctx.quadraticCurveTo(cx, cy - n.w * 0.15, ex, ey - n.w * 0.1);
-      ctx.strokeStyle = pal.branchHi; ctx.lineWidth = Math.max(0.65, n.w * 0.24); ctx.stroke();
+      ctx.strokeStyle = pal.branchOut; ctx.lineWidth = n.w + 1.4; ctx.stroke();
+      ctx.strokeStyle = pal.branchMain; ctx.lineWidth = n.w * 0.80; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(x, y - n.w * 0.16); ctx.quadraticCurveTo(cx, cy - n.w * 0.16, ex, ey - n.w * 0.12);
+      ctx.strokeStyle = pal.branchHi; ctx.lineWidth = Math.max(0.75, n.w * 0.26); ctx.stroke();
+
+      // 冬枝专属：沿着枝干上方积起一层蓬松白雪，主枝下方垂挂透明小冰凌
+      if (snowCap) {
+        ctx.beginPath(); ctx.moveTo(x, y - n.w * 0.42); ctx.quadraticCurveTo(cx, cy - n.w * 0.48, ex, ey - n.w * 0.36);
+        ctx.strokeStyle = isDark ? 'rgba(224,240,255,0.78)' : 'rgba(255,255,255,0.92)';
+        ctx.lineWidth = Math.max(1.2, n.w * 0.52);
+        ctx.stroke();
+        if (n.depth <= 1) {
+          var icX = (x + cx) * 0.5, icY = (y + cy) * 0.5 + n.w * 0.4;
+          var icL = 8 + (n.depth === 0 ? 7 : 3);
+          ctx.fillStyle = isDark ? 'rgba(202,232,255,0.58)' : 'rgba(176,214,248,0.68)';
+          ctx.beginPath();
+          ctx.moveTo(icX - 2.2, icY);
+          ctx.lineTo(icX + 2.2, icY);
+          ctx.lineTo(icX, icY + icL);
+          ctx.closePath(); ctx.fill();
+        }
+      }
 
       for (var i = 0; i < n.items.length; i++) {
         var it = n.items[i], u = 1 - it.t;
@@ -802,8 +848,8 @@
   function marginForBranches(st) {
     var s = st.layout.stage;
     var comp = st.layout.composer;
-    var m = comp ? Math.max(135, comp.left - s.left - 24) : s.width * 0.20;
-    return clamp(m * 0.42, 74, 114);
+    var m = comp ? Math.max(145, comp.left - s.left - 18) : s.width * 0.22;
+    return clamp(m * 0.48, 86, 132);
   }
 
   // =========================================================================
@@ -847,7 +893,12 @@
       chimeY = s.top + clamp(s.height * 0.105, 72, 102);
       var tmBaseX = s.right - clamp(s.width * 0.085, 74, 124);
       var tmBaseY = s.top + clamp(s.height * 0.095, 62, 92);
-      titmouse = { x: tmBaseX, y: tmBaseY, baseX: tmBaseX, baseY: tmBaseY, alt: false, hop: 0, tilt: 0, chirpTimer: rand(6, 12), dir: -1 };
+      titmouse = {
+        x: tmBaseX, y: tmBaseY, baseX: tmBaseX, baseY: tmBaseY,
+        fromX: tmBaseX, fromY: tmBaseY, toX: tmBaseX, toY: tmBaseY,
+        alt: false, hop: 0, tilt: 0, blink: 0, blinkTimer: rand(2.5, 5.5),
+        chirpTimer: rand(6, 12), dir: -1, emotes: []
+      };
 
       grass = [];
       var comp = st.layout.composer;
@@ -1006,12 +1057,26 @@
         chimeVel += ((targetAng - chimeAng) * 14 - chimeVel * 2.2) * dt;
         chimeAng = clamp(chimeAng + chimeVel * dt, -0.68, 0.68);
         if (titmouse) {
-          if (titmouse.hop > 0) titmouse.hop = Math.max(0, titmouse.hop - dt * 2.6);
-          titmouse.tilt = Math.sin(st.time * 1.8) * 0.09;
+          if (titmouse.hop > 0) {
+            titmouse.hop = Math.max(0, titmouse.hop - dt * 2.1);
+            var hp = 1 - titmouse.hop;
+            titmouse.x = lerp(titmouse.fromX, titmouse.toX, hp);
+            titmouse.y = lerp(titmouse.fromY, titmouse.toY, hp);
+          }
+          titmouse.tilt = Math.sin(st.time * 1.9) * 0.11;
+          titmouse.blinkTimer -= dt;
+          if (titmouse.blinkTimer <= 0) { titmouse.blink = 1.0; titmouse.blinkTimer = rand(2.6, 5.8); }
+          if (titmouse.blink > 0) titmouse.blink = Math.max(0, titmouse.blink - dt * 6.5);
           titmouse.chirpTimer -= dt;
-          if (titmouse.chirpTimer <= 0) {
+          if (titmouse.chirpTimer <= 0 && titmouse.hop <= 0) {
+            titmouse.fromX = titmouse.x; titmouse.fromY = titmouse.y;
+            titmouse.toX = titmouse.x; titmouse.toY = titmouse.y;
             titmouse.hop = 0.65;
             titmouse.chirpTimer = rand(9, 16);
+          }
+          for (var te = titmouse.emotes.length - 1; te >= 0; te--) {
+            titmouse.emotes[te].y -= 20 * dt; titmouse.emotes[te].life -= dt;
+            if (titmouse.emotes[te].life <= 0) titmouse.emotes.splice(te, 1);
           }
         }
       } else {
@@ -1283,7 +1348,8 @@
       // 高空剪影飞燕
       for (var swi = 0; swi < swallows.length; swi++) drawAnimeSwallow(ctx, pal, swallows[swi], isDark);
 
-      // 骨骼樱枝 + 花叶花苞 + 淡雅二次元樱枝玻璃风铃
+      // 骨骼樱枝 + 水彩樱云底衬 + 花叶花苞 + 淡雅二次元樱枝玻璃风铃
+      drawCanopyWash(ctx, st, isDark, '255,204,224', '255,228,240', 1.0);
       renderSkeletalTrees(ctx, trees, wind, st, pal, isDark, drawList);
       // 左上樱枝悬挂玻璃风铃（透明樱粉玻璃罩 + 随风轻摆短册）
       ctx.save();
@@ -1382,30 +1448,78 @@
       }
       ctx.restore();
 
-      // 右上樱枝栖息圆滚滚银喉长尾山雀（小肥啾：歪头眨眼，点击噗棱换枝带落樱瓣）
+      // 右上樱枝灵动银喉长尾山雀（立体水彩绒毛 + 振翅 + 眨眼 + 摇尾 + 抛物线轻跳换枝）
       if (titmouse && dn.nightness < 0.72) {
-        var hopOff = Math.sin(titmouse.hop * Math.PI) * 10;
+        var hopArc = Math.sin(titmouse.hop * Math.PI);
+        var hopOff = hopArc * 16;
+        var sqY = 1 + hopArc * 0.12;
+        var sqX = 1 - hopArc * 0.08;
+        var tailBob = st.reducedMotion ? 0 : Math.sin(st.time * 3.4) * 0.14;
+        var wingFlap = titmouse.hop > 0.05 ? Math.sin(st.time * 34) * 0.65 : Math.sin(st.time * 2.2) * 0.04;
         ctx.save();
         ctx.translate(titmouse.x, titmouse.y - hopOff);
-        ctx.scale(titmouse.dir, 1);
+        ctx.scale(titmouse.dir * sqX, sqY);
         ctx.rotate(titmouse.tilt);
-        // 纤长黑色小尾羽
-        ctx.strokeStyle = isDark ? '#586478' : '#3a4252'; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
-        ctx.beginPath(); ctx.moveTo(-8, 2); ctx.lineTo(-22, 9); ctx.stroke();
-        // 蓬松雪白小圆球身子
-        ctx.fillStyle = isDark ? '#f2f5fa' : '#ffffff';
-        ctx.strokeStyle = isDark ? 'rgba(130,145,172,0.55)' : 'rgba(120,130,148,0.42)'; ctx.lineWidth = 0.85;
-        ctx.beginPath(); ctx.ellipse(0, 0, 10.5, 9.2, 0, 0, TAU); ctx.fill(); ctx.stroke();
-        // 柔和灰褐小翅膀
-        ctx.fillStyle = isDark ? '#78849a' : '#8b838c';
-        ctx.beginPath(); ctx.ellipse(-3.5, 1.2, 5.6, 3.6, -0.25, 0, TAU); ctx.fill();
-        // 小豆眼 + 淡粉腮红 + 迷你小嘴
-        ctx.fillStyle = '#242c3c';
-        ctx.beginPath(); ctx.arc(4.8, -1.8, 1.35, 0, TAU); ctx.fill();
-        ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(5.1, -2.2, 0.45, 0, TAU); ctx.fill();
-        ctx.fillStyle = 'rgba(255,172,196,0.58)'; ctx.beginPath(); ctx.arc(3.0, 0.4, 1.6, 0, TAU); ctx.fill();
-        ctx.fillStyle = '#524b52'; ctx.beginPath(); ctx.moveTo(9.5, -1.5); ctx.lineTo(12.2, -0.6); ctx.lineTo(9.5, 0.4); ctx.closePath(); ctx.fill();
+        // 细小抓枝爪子
+        ctx.strokeStyle = '#6c5a5a'; ctx.lineWidth = 1.25; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(-2, 9); ctx.lineTo(-3.5, 13.5); ctx.moveTo(2.5, 9); ctx.lineTo(4, 13.5); ctx.stroke();
+        // 纤长灵动黑白长尾羽（随呼吸轻摆）
+        ctx.save();
+        ctx.translate(-8, 3);
+        ctx.rotate(tailBob);
+        ctx.strokeStyle = isDark ? '#4a5568' : '#353e4e'; ctx.lineWidth = 3.2;
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(-10, 4, -18, 9.5); ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1.0;
+        ctx.beginPath(); ctx.moveTo(-2, 1.2); ctx.quadraticCurveTo(-10, 5, -17.5, 10.2); ctx.stroke();
         ctx.restore();
+        // 立体球状雪白小胖身（暖白高光 → 浅蓝灰底影）
+        var bG = ctx.createRadialGradient(3, -5, 2, 0, 1, 13.5);
+        bG.addColorStop(0, '#ffffff');
+        bG.addColorStop(0.68, isDark ? '#eef3fa' : '#f8f9fc');
+        bG.addColorStop(1, isDark ? '#c6d2e4' : '#dbe2ee');
+        ctx.fillStyle = bG;
+        ctx.strokeStyle = isDark ? 'rgba(116,132,158,0.62)' : 'rgba(112,122,140,0.48)'; ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        ctx.moveTo(11, -1);
+        ctx.bezierCurveTo(11, -10.5, 2, -13.5, -4, -10.5);
+        ctx.bezierCurveTo(-11.5, -8, -13.5, 2, -8, 8.5);
+        ctx.bezierCurveTo(-2, 12.5, 9.5, 10.5, 11, -1);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        // 头顶蓬松小呆毛
+        ctx.strokeStyle = isDark ? '#dce4f2' : '#eef1f7'; ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.moveTo(2, -11.5); ctx.quadraticCurveTo(0, -15, -2.5, -14.2); ctx.stroke();
+        // 层次感可扇动灰褐小翅膀（含白羽边）
+        ctx.save();
+        ctx.translate(-2, -1);
+        ctx.rotate(-0.18 + wingFlap);
+        var wG = ctx.createLinearGradient(-7, -3, 3, 6);
+        wG.addColorStop(0, '#9a8e98'); wG.addColorStop(1, '#5d5764');
+        ctx.fillStyle = wG;
+        ctx.beginPath(); ctx.ellipse(-3.2, 2.5, 7.2, 4.4, -0.22, 0, TAU); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.72)'; ctx.lineWidth = 0.9;
+        ctx.beginPath(); ctx.moveTo(-7.5, 3.8); ctx.quadraticCurveTo(-3, 5.2, 1.5, 3.6); ctx.stroke();
+        ctx.restore();
+        // 灵动眨眼大豆眼 + 粉嫩圆腮红 + 迷你小喙
+        if (titmouse.blink > 0.35) {
+          ctx.strokeStyle = '#252e3f'; ctx.lineWidth = 1.4;
+          ctx.beginPath(); ctx.moveTo(4.0, -3.5); ctx.lineTo(7.4, -3.5); ctx.stroke();
+        } else {
+          ctx.fillStyle = '#202838'; ctx.beginPath(); ctx.arc(5.6, -3.6, 1.75, 0, TAU); ctx.fill();
+          ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(6.0, -4.2, 0.65, 0, TAU); ctx.fill();
+        }
+        ctx.fillStyle = 'rgba(255,168,196,0.62)'; ctx.beginPath(); ctx.ellipse(3.6, -0.6, 2.2, 1.3, 0, 0, TAU); ctx.fill();
+        ctx.fillStyle = '#5a5056';
+        ctx.beginPath(); ctx.moveTo(10.5, -3.2); ctx.lineTo(13.8, -2.2); ctx.lineTo(10.5, -1.0); ctx.closePath(); ctx.fill();
+        ctx.restore();
+        for (var te2 = 0; te2 < titmouse.emotes.length; te2++) {
+          var tem = titmouse.emotes[te2];
+          ctx.save();
+          ctx.globalAlpha = Math.sin((tem.life / tem.max) * Math.PI) * 0.9;
+          ctx.font = '600 13px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
+          ctx.fillStyle = isDark ? '#ffe4f0' : '#d6789c';
+          if (typeof ctx.fillText === 'function') ctx.fillText(tem.text, tem.x, tem.y);
+          ctx.restore();
+        }
       }
 
       // 输入框上沿停瓣（含极淡接触软影，更真实落在卡片上）
@@ -1523,13 +1637,15 @@
         else if (typeof lastState.onChime === 'function') lastState.onChime();
         return true;
       }
-      // 0.6) 点击右上樱枝小肥啾：噗棱跳换枝丫、啁啾一声并带落几片樱瓣
-      if (titmouse && Math.hypot(x - titmouse.x, y - titmouse.y) <= 34) {
+      // 0.6) 点击右上樱枝小肥啾：抛物线轻跳换枝、振翅啁啾冒 ♪ 并带落樱瓣
+      if (titmouse && Math.hypot(x - titmouse.x, y - titmouse.y) <= 36) {
+        titmouse.fromX = titmouse.x; titmouse.fromY = titmouse.y;
         titmouse.alt = !titmouse.alt;
-        titmouse.x = titmouse.baseX + (titmouse.alt ? -24 : 0);
-        titmouse.y = titmouse.baseY + (titmouse.alt ? 16 : 0);
+        titmouse.toX = titmouse.baseX + (titmouse.alt ? -28 : 0);
+        titmouse.toY = titmouse.baseY + (titmouse.alt ? 18 : 0);
         titmouse.dir = titmouse.alt ? 1 : -1;
         titmouse.hop = 1.0;
+        if (titmouse.emotes.length < 4) titmouse.emotes.push({ text: '♪', x: titmouse.x, y: titmouse.y - 18, life: 1.4, max: 1.4 });
         for (var tp = 0; tp < 4; tp++) spawnPetal(s, titmouse.x + rand(-14, 14), titmouse.y + rand(-6, 10), true);
         if (typeof lastState.onBird === 'function') lastState.onBird();
         return true;
@@ -1646,83 +1762,135 @@
     function buildWillows(st) {
       var s = st.layout.stage;
       var comp = st.layout.composer;
-      var sideSpan = comp ? clamp(comp.left - s.left - 12, 110, 230) : clamp(s.width * 0.17, 110, 220);
+      var sideSpan = comp ? clamp(comp.left - s.left - 8, 130, 260) : clamp(s.width * 0.20, 130, 250);
       willows = [];
       for (var side = 0; side < 2; side++) {
         var isLeft = side === 0;
         var strands = [];
-        var cnt = 6;
+        var cnt = 11;
         for (var i = 0; i < cnt; i++) {
-          var frac = (i + 0.35) / cnt;
+          var frac = (i + 0.25) / cnt;
+          var back = i % 2 === 1;
           var rx = isLeft ? (s.left + frac * sideSpan) : (s.right - frac * sideSpan);
-          var ry = s.top - 4 + frac * 22;
-          var len = rand(72, 158) * (1 - frac * 0.42);
+          var ry = s.top - 4 + Math.sin(frac * Math.PI * 0.7) * 24 + (back ? -4 : 3);
+          var len = rand(76, 178) * (1 - frac * 0.36) * (back ? 0.85 : 1.0);
           var leaves = [];
-          var lCnt = Math.max(4, Math.round(len / 19));
+          var lCnt = Math.max(5, Math.round(len / 15));
           for (var k = 1; k <= lCnt; k++) {
-            leaves.push({ t: k / (lCnt + 0.4), dir: k % 2 === 0 ? 1 : -1, sz: rand(5.5, 9.5), ph: rand(0, TAU) });
+            leaves.push({ t: k / (lCnt + 0.35), dir: k % 2 === 0 ? 1 : -1, sz: rand(6.8, 11.2) * (back ? 0.86 : 1.0), ph: rand(0, TAU) });
           }
-          strands.push({ rx: rx, ry: ry, len: len, ph: rand(0, TAU), leaves: leaves });
+          strands.push({ rx: rx, ry: ry, len: len, ph: rand(0, TAU), back: back, leaves: leaves });
         }
-        willows.push({ isLeft: isLeft, span: sideSpan, strands: strands });
+        // 顶部枝桠间点缀淡雅夏日紫阳花/绣球花簇（淡天蓝 + 薰衣草紫 + 浅粉）
+        var hydras = [
+          { x: isLeft ? s.left + 44 : s.right - 44, y: s.top + 30, r: 19, colA: '#a6d8ff', colB: '#d8efff', colC: '#c6c0ff' },
+          { x: isLeft ? s.left + 96 : s.right - 96, y: s.top + 18, r: 15, colA: '#cbbcff', colB: '#ece6ff', colC: '#f6c8e4' }
+        ];
+        willows.push({ isLeft: isLeft, span: sideSpan, strands: strands, hydras: hydras });
       }
+    }
+
+    function drawHydrangeaCluster(ctx, x, y, r, colA, colB, colC, isDark) {
+      ctx.save();
+      ctx.translate(x, y);
+      var g = ctx.createRadialGradient(-3, -3, 2, 0, 0, r * 1.15);
+      g.addColorStop(0, colB); g.addColorStop(0.65, colA); g.addColorStop(1, 'rgba(140,180,220,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(0, 0, r * 1.15, 0, TAU); ctx.fill();
+      var pts = [[-7, -5, 0], [5, -6, 1], [-1, 2, 2], [8, 3, 0], [-8, 5, 1], [1, -8, 2], [2, 8, 1]];
+      for (var i = 0; i < pts.length; i++) {
+        var px = pts[i][0] * (r / 18), py = pts[i][1] * (r / 18);
+        var flCol = pts[i][2] === 0 ? colA : pts[i][2] === 1 ? colB : colC;
+        ctx.fillStyle = flCol;
+        ctx.globalAlpha = isDark ? 0.85 : 0.90;
+        for (var p = 0; p < 4; p++) {
+          var a = p * (Math.PI * 0.5) + i * 0.4;
+          ctx.beginPath(); ctx.ellipse(px + Math.cos(a) * 3.1, py + Math.sin(a) * 3.1, 3.0, 2.2, a, 0, TAU); ctx.fill();
+        }
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.arc(px, py, 1.0, 0, TAU); ctx.fill();
+      }
+      ctx.restore();
     }
 
     function drawWillows(ctx, st, pal, isDark) {
       if (!willows.length) return;
       var s = st.layout.stage;
       var rm = st.reducedMotion;
+      drawCanopyWash(ctx, st, isDark, '156,226,174', '186,238,218', 0.95);
       ctx.save();
       ctx.lineCap = 'round';
       for (var wIdx = 0; wIdx < willows.length; wIdx++) {
         var w = willows[wIdx];
-        var x0 = w.isLeft ? (s.left - 10) : (s.right + 10);
-        var x1 = w.isLeft ? (s.left + w.span * 0.94) : (s.right - w.span * 0.94);
+        var x0 = w.isLeft ? (s.left - 12) : (s.right + 12);
+        var x1 = w.isLeft ? (s.left + w.span * 0.96) : (s.right - w.span * 0.96);
         var xm = (x0 + x1) * 0.5;
-        // 顶部柔和弧形主柳枝
-        ctx.strokeStyle = isDark ? 'rgba(92, 122, 98, 0.72)' : 'rgba(116, 148, 108, 0.68)';
-        ctx.lineWidth = 4.2;
-        ctx.beginPath(); ctx.moveTo(x0, s.top - 2); ctx.quadraticCurveTo(xm, s.top + 22, x1, s.top + 14); ctx.stroke();
-        ctx.strokeStyle = isDark ? 'rgba(166, 218, 168, 0.45)' : 'rgba(196, 236, 178, 0.58)';
-        ctx.lineWidth = 1.4;
-        ctx.beginPath(); ctx.moveTo(x0, s.top - 3); ctx.quadraticCurveTo(xm, s.top + 20, x1, s.top + 12); ctx.stroke();
+        // 顶部柔和双层主柳枝与分叉细枝
+        ctx.strokeStyle = isDark ? 'rgba(72, 102, 82, 0.82)' : 'rgba(96, 128, 88, 0.78)';
+        ctx.lineWidth = 6.2;
+        ctx.beginPath(); ctx.moveTo(x0, s.top - 2); ctx.quadraticCurveTo(xm, s.top + 26, x1, s.top + 14); ctx.stroke();
+        ctx.strokeStyle = isDark ? 'rgba(154, 212, 162, 0.48)' : 'rgba(196, 238, 176, 0.65)';
+        ctx.lineWidth = 2.0;
+        ctx.beginPath(); ctx.moveTo(x0, s.top - 4); ctx.quadraticCurveTo(xm, s.top + 23, x1, s.top + 11); ctx.stroke();
+        // 分叉副枝
+        var fX = lerp(x0, x1, 0.42), fY = s.top + 12;
+        ctx.strokeStyle = isDark ? 'rgba(84, 118, 92, 0.75)' : 'rgba(108, 144, 98, 0.72)';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath(); ctx.moveTo(fX, fY); ctx.quadraticCurveTo(lerp(fX, x1, 0.5), fY + 26, lerp(fX, x1, 0.86), fY + 34); ctx.stroke();
 
-        // 垂坠随风轻摆的细长柳丝与嫩绿柳叶
-        for (var si = 0; si < w.strands.length; si++) {
-          var st2 = w.strands[si];
-          var wx = rm ? 10 : wind.at(st2.rx, st2.ry + st2.len * 0.5, st.time, s.width)[0];
-          var swayX = rm ? 0 : (wx * 0.36 + stormIntensity * 54 + Math.sin(st.time * 1.45 + st2.ph) * 10);
-          var cx = st2.rx + swayX * 0.42;
-          var cy = st2.ry + st2.len * 0.52;
-          var ex = st2.rx + swayX;
-          var ey = st2.ry + st2.len;
-          ctx.strokeStyle = isDark ? 'rgba(128, 198, 142, 0.56)' : 'rgba(122, 186, 126, 0.58)';
-          ctx.lineWidth = 1.15;
-          ctx.beginPath(); ctx.moveTo(st2.rx, st2.ry); ctx.quadraticCurveTo(cx, cy, ex, ey); ctx.stroke();
+        // 远近双层垂坠柳丝与尖细柳叶
+        for (var pass = 0; pass < 2; pass++) {
+          var wantBack = pass === 0;
+          for (var si = 0; si < w.strands.length; si++) {
+            var st2 = w.strands[si];
+            if (st2.back !== wantBack) continue;
+            var wx = rm ? 10 : wind.at(st2.rx, st2.ry + st2.len * 0.5, st.time, s.width)[0];
+            var swayX = rm ? 0 : (wx * (wantBack ? 0.28 : 0.42) + stormIntensity * 58 + Math.sin(st.time * 1.45 + st2.ph) * 11);
+            var cx = st2.rx + swayX * 0.42;
+            var cy = st2.ry + st2.len * 0.52;
+            var ex = st2.rx + swayX;
+            var ey = st2.ry + st2.len;
+            ctx.strokeStyle = wantBack
+              ? (isDark ? 'rgba(104, 172, 128, 0.38)' : 'rgba(136, 198, 144, 0.42)')
+              : (isDark ? 'rgba(134, 212, 152, 0.66)' : 'rgba(116, 186, 124, 0.68)');
+            ctx.lineWidth = wantBack ? 0.95 : 1.3;
+            ctx.beginPath(); ctx.moveTo(st2.rx, st2.ry); ctx.quadraticCurveTo(cx, cy, ex, ey); ctx.stroke();
 
-          for (var li = 0; li < st2.leaves.length; li++) {
-            var lf = st2.leaves[li];
-            var u = 1 - lf.t;
-            var lx = u * u * st2.rx + 2 * u * lf.t * cx + lf.t * lf.t * ex;
-            var ly = u * u * st2.ry + 2 * u * lf.t * cy + lf.t * lf.t * ey;
-            var tx = 2 * u * (cx - st2.rx) + 2 * lf.t * (ex - cx);
-            var ty = 2 * u * (cy - st2.ry) + 2 * lf.t * (ey - cy);
-            var baseAng = Math.atan2(ty, tx);
-            var flutter = rm ? 0 : Math.sin(st.time * 2.6 + lf.ph) * 0.14;
-            ctx.save();
-            ctx.translate(lx, ly);
-            ctx.rotate(baseAng + lf.dir * 0.48 + flutter);
-            ctx.fillStyle = isDark
-              ? (li % 2 === 0 ? 'rgba(136, 218, 154, 0.72)' : 'rgba(176, 238, 170, 0.66)')
-              : (li % 2 === 0 ? 'rgba(128, 204, 134, 0.76)' : 'rgba(172, 228, 152, 0.72)');
-            ctx.beginPath(); ctx.ellipse(lf.sz * 0.5, 0, lf.sz, lf.sz * 0.28, 0, 0, TAU); ctx.fill();
-            ctx.restore();
+            for (var li = 0; li < st2.leaves.length; li++) {
+              var lf = st2.leaves[li];
+              var u = 1 - lf.t;
+              var lx = u * u * st2.rx + 2 * u * lf.t * cx + lf.t * lf.t * ex;
+              var ly = u * u * st2.ry + 2 * u * lf.t * cy + lf.t * lf.t * ey;
+              var tx = 2 * u * (cx - st2.rx) + 2 * lf.t * (ex - cx);
+              var ty = 2 * u * (cy - st2.ry) + 2 * lf.t * (ey - cy);
+              var baseAng = Math.atan2(ty, tx);
+              var flutter = rm ? 0 : Math.sin(st.time * 2.6 + lf.ph) * 0.14;
+              ctx.save();
+              ctx.translate(lx, ly);
+              ctx.rotate(baseAng + lf.dir * 0.44 + flutter);
+              ctx.fillStyle = wantBack
+                ? (isDark ? 'rgba(110, 188, 138, 0.48)' : 'rgba(148, 212, 156, 0.52)')
+                : (isDark
+                  ? (li % 2 === 0 ? 'rgba(138, 222, 156, 0.80)' : 'rgba(186, 242, 172, 0.74)')
+                  : (li % 2 === 0 ? 'rgba(116, 198, 126, 0.84)' : 'rgba(172, 232, 146, 0.78)'));
+              // 优雅尖细弯弧柳叶
+              ctx.beginPath();
+              ctx.moveTo(0, 0);
+              ctx.quadraticCurveTo(lf.sz * 0.55, -lf.sz * 0.30, lf.sz * 1.15, 0);
+              ctx.quadraticCurveTo(lf.sz * 0.55, lf.sz * 0.30, 0, 0);
+              ctx.fill();
+              ctx.restore();
+            }
+            if (!wantBack && rainIntensity > 0.2 && si % 2 === 0) {
+              ctx.fillStyle = pal.droplet;
+              ctx.beginPath(); ctx.arc(ex, ey + 2, 2.0, 0, TAU); ctx.fill();
+            }
           }
-          // 雨天偶发挂在柳梢的晶莹雨珠
-          if (rainIntensity > 0.2 && si % 2 === 0) {
-            ctx.fillStyle = pal.droplet;
-            ctx.beginPath(); ctx.arc(ex, ey + 2, 1.8, 0, TAU); ctx.fill();
-          }
+        }
+        // 顶角紫阳花簇
+        for (var hi = 0; hi < w.hydras.length; hi++) {
+          var hy = w.hydras[hi];
+          drawHydrangeaCluster(ctx, hy.x, hy.y, hy.r, hy.colA, hy.colB, hy.colC, isDark);
         }
       }
       ctx.restore();
@@ -1811,8 +1979,10 @@
       frogEmotes = []; vaporPuffs = []; glassDrops = []; mistHalos = []; lateCareCooldown = 0;
       buildWillows(st);
       var koiAnchor = resolveCornerAnchor(st.layout, true, 118);
-      var koiCx = koiAnchor.isRight ? (s.left + 92) : (s.right - 92);
-      koi = { cx: koiCx, cy: s.bottom - 34, ph: rand(0, TAU), boost: 0, x: koiCx, y: s.bottom - 34, ang: 0 };
+      var koiCx = koiAnchor.isRight ? (s.left + 98) : (s.right - 98);
+      var koiSpine = [];
+      for (var ks = 0; ks < 6; ks++) koiSpine.push({ x: koiCx - ks * 6.2, y: s.bottom - 34 });
+      koi = { cx: koiCx, cy: s.bottom - 34, ph: rand(0, TAU), boost: 0, x: koiCx, y: s.bottom - 34, ang: 0, spine: koiSpine, ripTimer: 1.2 };
       wind.setSustained(0);
 
       var nRain = clamp(Math.round((s.width * s.height) / 11500), 64, 130);
@@ -1963,14 +2133,31 @@
         mistHalos[mh].r += dt * 62; mistHalos[mh].life -= dt;
         if (mistHalos[mh].life <= 0) mistHalos.splice(mh, 1);
       }
-      // 左下角水墨小锦鲤柔和巡游
+      // 左下角 6 节脊柱 S 形柔波游动的水墨锦鲤（自然带起水纹涟漪）
       if (koi && !rm) {
         if (koi.boost > 0) koi.boost = Math.max(0, koi.boost - dt * 1.4);
         var prevKx = koi.x, prevKy = koi.y;
-        koi.ph += dt * (0.65 + koi.boost * 1.8);
-        koi.x = koi.cx + Math.cos(koi.ph) * 44;
-        koi.y = koi.cy + Math.sin(koi.ph * 2) * 14;
+        koi.ph += dt * (0.68 + koi.boost * 1.85);
+        koi.x = koi.cx + Math.cos(koi.ph) * 48;
+        koi.y = koi.cy + Math.sin(koi.ph * 2) * 15;
         koi.ang = Math.atan2(koi.y - prevKy, koi.x - prevKx);
+        if (koi.spine && koi.spine.length) {
+          koi.spine[0].x = koi.x; koi.spine[0].y = koi.y;
+          var segD = 6.2;
+          for (var siK = 1; siK < koi.spine.length; siK++) {
+            var pA = koi.spine[siK - 1], pB = koi.spine[siK];
+            var dxK = pB.x - pA.x, dyK = pB.y - pA.y, dK = Math.hypot(dxK, dyK) || 0.001;
+            var wag = Math.sin(st.time * (5.2 + koi.boost * 9) - siK * 0.85) * (0.12 * siK);
+            var aK = Math.atan2(dyK, dxK) + wag * dt * 8;
+            pB.x = pA.x + Math.cos(aK) * segD;
+            pB.y = pA.y + Math.sin(aK) * segD;
+          }
+        }
+        koi.ripTimer -= dt;
+        if (koi.ripTimer <= 0) {
+          addRipple(koi.x, koi.y, 16, 0);
+          koi.ripTimer = rand(2.2, 3.8);
+        }
       }
 
       wind.setSustained(rm ? 0 : clamp((wv.wind - 0.1) * 0.95, 0, 0.9));
@@ -2272,27 +2459,66 @@
 
       var oppX = anchor.isRight ? (s.left + 88) : (s.right - 88);
       if (anchor.isRight || !st.layout.bottomRightOccupied) {
-        // 水底淡雅红白水墨小锦鲤剪影（在荷叶下方轻柔游过）
-        if (koi) {
+        // 水底多节脊柱 S 形柔波游动的红白水墨小锦鲤（纱翼胸鳍 + 飘逸分叉尾鳍 + 淡雅红白花纹）
+        if (koi && koi.spine && koi.spine.length >= 6) {
+          var spK = koi.spine;
+          var radii = [5.2, 6.2, 5.4, 3.8, 2.2, 1.0];
+          var leftPts = [], rightPts = [];
+          for (var ki = 0; ki < spK.length; ki++) {
+            var kCur = spK[ki];
+            var kNext = ki === 0 ? spK[1] : spK[ki - 1];
+            var ka = ki === 0 ? Math.atan2(kCur.y - kNext.y, kCur.x - kNext.x) : Math.atan2(kNext.y - kCur.y, kNext.x - kCur.x);
+            var nxK = -Math.sin(ka), nyK = Math.cos(ka);
+            leftPts.push([kCur.x + nxK * radii[ki], kCur.y + nyK * radii[ki]]);
+            rightPts.push([kCur.x - nxK * radii[ki], kCur.y - nyK * radii[ki]]);
+          }
           ctx.save();
-          ctx.globalAlpha *= (isDark ? 0.56 : 0.62);
-          ctx.translate(koi.x, koi.y);
-          ctx.rotate(koi.ang);
-          var tailWag = st.reducedMotion ? 0 : Math.sin(st.time * (5.5 + koi.boost * 10)) * 5.2;
-          // 柔和流线身躯
-          ctx.fillStyle = isDark ? '#f8ece6' : '#fff7f2';
+          ctx.globalAlpha *= (isDark ? 0.68 : 0.74);
+          // 1) 柔和飘逸的半透明双侧胸鳍（锚在第 1 节）
+          var hAng = Math.atan2(spK[0].y - spK[1].y, spK[0].x - spK[1].x);
+          var finSw = st.reducedMotion ? 0 : Math.sin(st.time * (5.2 + koi.boost * 9)) * 0.24;
+          for (var fSide = -1; fSide <= 1; fSide += 2) {
+            ctx.save();
+            ctx.translate(spK[1].x, spK[1].y);
+            ctx.rotate(hAng + fSide * (1.15 + finSw));
+            ctx.fillStyle = isDark ? 'rgba(255, 224, 214, 0.45)' : 'rgba(255, 232, 224, 0.62)';
+            ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(6, fSide * 5, 11, fSide * 2); ctx.quadraticCurveTo(5, -fSide * 2, 0, 0); ctx.fill();
+            ctx.restore();
+          }
+          // 2) 飘逸薄纱分叉尾鳍（锚在第 5 节尾端）
+          var tAng = Math.atan2(spK[5].y - spK[4].y, spK[5].x - spK[4].x);
+          var tailSw = st.reducedMotion ? 0 : Math.sin(st.time * (5.6 + koi.boost * 10) - 3.2) * 0.28;
+          ctx.save();
+          ctx.translate(spK[5].x, spK[5].y);
+          ctx.rotate(tAng + tailSw);
+          var tfG = ctx.createLinearGradient(0, 0, 14, 0);
+          tfG.addColorStop(0, isDark ? 'rgba(255, 168, 150, 0.78)' : 'rgba(248, 140, 124, 0.72)');
+          tfG.addColorStop(1, 'rgba(255, 220, 212, 0.14)');
+          ctx.fillStyle = tfG;
           ctx.beginPath();
-          ctx.moveTo(14, 0);
-          ctx.quadraticCurveTo(4, -5.5, -10, -2.5);
-          ctx.lineTo(-18, tailWag * 0.7);
-          ctx.lineTo(-10, 2.5);
-          ctx.quadraticCurveTo(4, 5.5, 14, 0);
+          ctx.moveTo(0, 0);
+          ctx.quadraticCurveTo(8, -8, 14, -7);
+          ctx.quadraticCurveTo(8, 0, 14, 7);
+          ctx.quadraticCurveTo(8, 8, 0, 0);
           ctx.closePath(); ctx.fill();
-          // 橘红水彩斑纹 + 半透明尾鳍
-          ctx.fillStyle = isDark ? 'rgba(248, 128, 108, 0.82)' : 'rgba(242, 114, 96, 0.78)';
-          ctx.beginPath(); ctx.ellipse(4, -0.5, 4.8, 3.0, 0.1, 0, TAU); ctx.ellipse(-5, 0.6, 3.2, 2.0, -0.1, 0, TAU); ctx.fill();
-          ctx.fillStyle = isDark ? 'rgba(255, 186, 174, 0.62)' : 'rgba(248, 148, 134, 0.56)';
-          ctx.beginPath(); ctx.moveTo(-14, 0); ctx.lineTo(-24, -6 + tailWag); ctx.quadraticCurveTo(-20, tailWag * 0.5, -24, 6 + tailWag); ctx.closePath(); ctx.fill();
+          ctx.restore();
+          // 3) 顺滑水滴流线鱼身（乳白珠光）
+          ctx.fillStyle = isDark ? '#fbf2ec' : '#fffaf6';
+          ctx.strokeStyle = isDark ? 'rgba(180,140,130,0.35)' : 'rgba(190,130,120,0.32)'; ctx.lineWidth = 0.7;
+          ctx.beginPath();
+          ctx.moveTo(spK[0].x + Math.cos(hAng) * 5.2, spK[0].y + Math.sin(hAng) * 5.2);
+          for (var l1 = 0; l1 < leftPts.length; l1++) ctx.lineTo(leftPts[l1][0], leftPts[l1][1]);
+          for (var r1 = rightPts.length - 1; r1 >= 0; r1--) ctx.lineTo(rightPts[r1][0], rightPts[r1][1]);
+          ctx.closePath(); ctx.fill(); ctx.stroke();
+          // 4) 红白锦鲤朱红水彩斑纹 + 精致黑眸
+          ctx.fillStyle = isDark ? 'rgba(248, 118, 96, 0.88)' : 'rgba(240, 102, 82, 0.84)';
+          ctx.beginPath(); ctx.arc(spK[1].x, spK[1].y, 4.4, 0, TAU); ctx.arc(spK[3].x, spK[3].y, 3.0, 0, TAU); ctx.fill();
+          ctx.fillStyle = '#242428';
+          var eyeN = [-Math.sin(hAng) * 2.8, Math.cos(hAng) * 2.8];
+          ctx.beginPath();
+          ctx.arc(spK[0].x + eyeN[0], spK[0].y + eyeN[1], 0.9, 0, TAU);
+          ctx.arc(spK[0].x - eyeN[0], spK[0].y - eyeN[1], 0.9, 0, TAU);
+          ctx.fill();
           ctx.restore();
         }
         drawSprite(ctx, leafSp, oppX, s.bottom - 12 - bob * 0.6, anchor.isRight ? -0.68 : 0.68, 0.68, 0, 0.78);
@@ -2790,8 +3016,8 @@
       var s = st.layout.stage;
       var L = marginForBranches(st);
       trees = [
-        buildSkeletalTree(s.left - 8, s.top - 10, 1, L * 0.96, 6.4, 3, autumnItemFactory),
-        buildSkeletalTree(s.right + 8, s.top - 8, -1, L * 0.78, 5.4, 2, autumnItemFactory)
+        buildSkeletalTree(s.left - 8, s.top - 10, 1, L * 1.0, 6.8, 3, autumnItemFactory),
+        buildSkeletalTree(s.right + 8, s.top - 8, -1, L * 0.88, 6.0, 3, autumnItemFactory)
       ];
 
       // 底角柔和秋日芒草/狗尾巴草（窄屏自适应防重叠、零 NaN）
@@ -2918,7 +3144,7 @@
       ribbons = []; flecks = []; lanterns = []; catEmotes = [];
       lanternTimer = 3.5;
       var catAnchor = resolveCornerAnchor(st.layout, true, 96);
-      cat = { x: catAnchor.x, y: s.bottom - 18, isRight: catAnchor.isRight, perk: 0, tailPh: rand(0, TAU) };
+      cat = { x: catAnchor.x, y: s.bottom - 18, isRight: catAnchor.isRight, perk: 0, happy: 0, blink: 0, blinkTimer: rand(2.5, 5.5), earTwitch: 0, earTimer: rand(3, 7), tailPh: rand(0, TAU) };
       gust = st.reducedMotion ? 0 : 0.14;
       wind.setSustained(0);
 
@@ -3119,7 +3345,14 @@
       }
       if (cat && !rm) {
         if (cat.perk > 0) cat.perk = Math.max(0, cat.perk - dt * 1.4);
-        cat.tailPh += dt * (2.2 + cat.perk * 5.0);
+        if (cat.happy > 0) cat.happy = Math.max(0, cat.happy - dt);
+        cat.blinkTimer -= dt;
+        if (cat.blinkTimer <= 0) { cat.blink = 1.0; cat.blinkTimer = rand(2.8, 6.0); }
+        if (cat.blink > 0) cat.blink = Math.max(0, cat.blink - dt * 6.5);
+        cat.earTimer -= dt;
+        if (cat.earTimer <= 0) { cat.earTwitch = 1.0; cat.earTimer = rand(3.5, 7.5); }
+        if (cat.earTwitch > 0) cat.earTwitch = Math.max(0, cat.earTwitch - dt * 5.0);
+        cat.tailPh += dt * (2.2 + cat.perk * 5.2);
       }
       for (var ce = catEmotes.length - 1; ce >= 0; ce--) {
         catEmotes[ce].y += catEmotes[ce].vy * dt; catEmotes[ce].life -= dt;
@@ -3209,7 +3442,8 @@
         ctx.restore();
       }
 
-      // 骨骼秋枫银杏枝
+      // 骨骼秋枫银杏枝 + 暖金秋叶云底衬
+      drawCanopyWash(ctx, st, isDark, '252,186,118', '246,152,112', 0.95);
       renderSkeletalTrees(ctx, trees, wind, st, pal, isDark, drawList);
       for (var di = 0; di < drawList.length; di++) {
         var d = drawList[di], it = d.it;
@@ -3245,39 +3479,106 @@
       }
       ctx.restore();
 
-      // 芒草丛中探头张望的秋日暖萌小橘猫（摇尾巴 + 追落叶 + 点击翘尾冒 ♪）
+      // 芒草丛中灵动水彩小橘猫（蓬松颊毛 + 虎斑纹 + 奶油嘴套胡须 + 搭边小肉爪 + 眨眼/眯眼笑 + 抖耳 + 柔波摇尾）
       if (cat) {
         var dirC = cat.isRight ? -1 : 1;
-        var tailSway = st.reducedMotion ? 0 : Math.sin(cat.tailPh) * 9;
-        var earPerk = cat.perk * 2.5;
+        var tailSway1 = st.reducedMotion ? 0 : Math.sin(cat.tailPh) * 8;
+        var tailSway2 = st.reducedMotion ? 0 : Math.sin(cat.tailPh - 1.1) * 11;
+        var earPerk = cat.perk * 2.8;
+        var earTw = Math.sin(cat.earTwitch * Math.PI) * 0.24;
+        var breathC = st.reducedMotion ? 0 : Math.sin(st.time * 2.1) * 1.0;
+        var headTilt = st.reducedMotion ? 0 : (Math.sin(st.time * 0.9) * 0.06 + (cat.perk > 0.1 ? -dirC * 0.08 * cat.perk : 0));
         ctx.save();
-        ctx.translate(cat.x, cat.y);
-        // 摇摆的卷曲橘猫尾巴
-        ctx.strokeStyle = isDark ? '#e69c5c' : '#e89852'; ctx.lineWidth = 4.6; ctx.lineCap = 'round';
-        ctx.beginPath(); ctx.moveTo(-dirC * 12, 8); ctx.quadraticCurveTo(-dirC * 26, -4 + tailSway, -dirC * 22, -20 + tailSway * 0.7); ctx.stroke();
-        // 圆润探头小橘猫身子与脑袋
-        ctx.fillStyle = isDark ? '#ebb076' : '#f2ae6c';
-        ctx.beginPath(); ctx.ellipse(0, 6, 16, 12, 0, Math.PI, TAU); ctx.fill();
-        ctx.beginPath(); ctx.arc(0, -4 - earPerk * 0.4, 12.5, 0, TAU); ctx.fill();
-        // 尖尖小猫耳与粉嫩耳廓
+        ctx.translate(cat.x, cat.y + breathC);
+        // 1) 柔和 S 形摇摆虎斑橘尾（奶油白尾尖）
+        var tx0 = -dirC * 14, ty0 = 10;
+        var tcx = -dirC * 28, tcy = -2 + tailSway1;
+        var tex = -dirC * 24 + tailSway2 * 0.4, tey = -22 + tailSway2 * 0.65;
+        ctx.strokeStyle = isDark ? '#d98a4a' : '#df8d48'; ctx.lineWidth = 5.4; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(tx0, ty0); ctx.quadraticCurveTo(tcx, tcy, tex, tey); ctx.stroke();
+        ctx.strokeStyle = '#fff3e2'; ctx.lineWidth = 4.2;
+        ctx.beginPath(); ctx.moveTo(lerp(tcx, tex, 0.72), lerp(tcy, tey, 0.72)); ctx.lineTo(tex, tey); ctx.stroke();
+        // 2) 圆润暖橘身躯 + 奶油白胸毛
+        var bodyG = ctx.createRadialGradient(-2, 4, 2, 0, 10, 22);
+        bodyG.addColorStop(0, '#fbd09c'); bodyG.addColorStop(0.65, isDark ? '#e8a264' : '#f2aa64'); bodyG.addColorStop(1, '#cf7d40');
+        ctx.fillStyle = bodyG;
+        ctx.strokeStyle = 'rgba(136,78,38,0.45)'; ctx.lineWidth = 0.85;
+        ctx.beginPath(); ctx.ellipse(0, 12, 18.5, 14, 0, Math.PI, TAU); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#fff5e8';
+        ctx.beginPath(); ctx.ellipse(0, 12, 9.5, 8.5, 0, Math.PI, TAU); ctx.fill();
+        // 3) 微微歪头、带蓬松颊毛的二次元小猫头
+        ctx.save();
+        ctx.translate(0, -4 - earPerk * 0.5);
+        ctx.rotate(headTilt);
+        // 左右可微抖的尖尖小猫耳
+        for (var es = -1; es <= 1; es += 2) {
+          ctx.save();
+          ctx.translate(es * 8.5, -8.5);
+          ctx.rotate(es === 1 ? earTw : 0);
+          ctx.fillStyle = isDark ? '#e8a264' : '#f2aa64';
+          ctx.strokeStyle = 'rgba(136,78,38,0.45)'; ctx.lineWidth = 0.85;
+          ctx.beginPath(); ctx.moveTo(-es * 5, 1); ctx.quadraticCurveTo(es * 2, -13 - earPerk, es * 5.5, -13 - earPerk); ctx.quadraticCurveTo(es * 6, -3, es * 3, 4); ctx.closePath(); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = '#f9c4cc';
+          ctx.beginPath(); ctx.moveTo(-es * 2.5, 0); ctx.lineTo(es * 3.8, -9.5 - earPerk * 0.7); ctx.lineTo(es * 2.2, 2); ctx.closePath(); ctx.fill();
+          ctx.restore();
+        }
+        // 蓬松圆润小猫脸（含左右颊毛尖）
+        var hG = ctx.createRadialGradient(-3, -5, 2, 0, 0, 16);
+        hG.addColorStop(0, '#fde0b6'); hG.addColorStop(0.65, isDark ? '#eba86c' : '#f5b16d'); hG.addColorStop(1, '#d68546');
+        ctx.fillStyle = hG;
+        ctx.strokeStyle = 'rgba(136,78,38,0.45)'; ctx.lineWidth = 0.85;
         ctx.beginPath();
-        ctx.moveTo(-10, -10); ctx.lineTo(-12, -22 - earPerk); ctx.lineTo(-3, -15);
-        ctx.moveTo(10, -10); ctx.lineTo(12, -22 - earPerk); ctx.lineTo(3, -15);
-        ctx.closePath(); ctx.fill();
-        ctx.fillStyle = '#f8c2c8';
+        ctx.moveTo(0, -13);
+        ctx.bezierCurveTo(11, -13, 15.5, -5, 14.5, 2);
+        ctx.lineTo(16.2, 3.8); ctx.lineTo(13.5, 5.5);
+        ctx.bezierCurveTo(10, 11.5, -10, 11.5, -13.5, 5.5);
+        ctx.lineTo(-16.2, 3.8); ctx.lineTo(-14.5, 2);
+        ctx.bezierCurveTo(-15.5, -5, -11, -13, 0, -13);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        // 奶油白小嘴套 + 额头精致虎斑 M 纹
+        ctx.fillStyle = '#fff6ea';
+        ctx.beginPath(); ctx.ellipse(0, 4.8, 7.6, 5.2, 0, 0, TAU); ctx.fill();
+        ctx.strokeStyle = 'rgba(176,94,38,0.58)'; ctx.lineWidth = 1.25; ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(-9, -12); ctx.lineTo(-10.5, -19 - earPerk * 0.8); ctx.lineTo(-5, -14.5);
-        ctx.moveTo(9, -12); ctx.lineTo(10.5, -19 - earPerk * 0.8); ctx.lineTo(5, -14.5);
-        ctx.closePath(); ctx.fill();
-        // 额头橘色虎斑 + 柔和亮眼 + 小粉鼻
-        ctx.strokeStyle = 'rgba(182,102,44,0.55)'; ctx.lineWidth = 1.2;
-        ctx.beginPath(); ctx.moveTo(0, -15); ctx.lineTo(0, -11); ctx.moveTo(-3.5, -14); ctx.lineTo(-2.5, -11); ctx.moveTo(3.5, -14); ctx.lineTo(2.5, -11); ctx.stroke();
-        var lookX = st.reducedMotion ? 0 : Math.sin(st.time * 0.9) * 1.2;
-        ctx.fillStyle = '#342c28';
-        ctx.beginPath(); ctx.arc(-4.5 + lookX, -4.5, 1.8, 0, TAU); ctx.arc(4.5 + lookX, -4.5, 1.8, 0, TAU); ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath(); ctx.arc(-5.0 + lookX, -5.2, 0.65, 0, TAU); ctx.arc(4.0 + lookX, -5.2, 0.65, 0, TAU); ctx.fill();
-        ctx.fillStyle = '#f28fa0'; ctx.beginPath(); ctx.arc(0, -1.2, 1.3, 0, TAU); ctx.fill();
+        ctx.moveTo(0, -11.8); ctx.lineTo(0, -7.8);
+        ctx.moveTo(-3.8, -11.2); ctx.lineTo(-2.6, -8.0);
+        ctx.moveTo(3.8, -11.2); ctx.lineTo(2.6, -8.0);
+        ctx.stroke();
+        // 灵动双眼（开心笑眼 ^ ^ / 眨眼 — — / 琥珀亮眼追落叶）
+        var lookX = st.reducedMotion ? 0 : Math.sin(st.time * 0.9) * 1.4;
+        var lookY = st.reducedMotion ? 0 : Math.cos(st.time * 0.7) * 0.6;
+        if (cat.happy > 0.05) {
+          ctx.strokeStyle = '#483022'; ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(-5.2, 0.2, 2.8, Math.PI * 1.15, Math.PI * 1.85);
+          ctx.moveTo(2.6, -0.8);
+          ctx.arc(5.2, 0.2, 2.8, Math.PI * 1.15, Math.PI * 1.85);
+          ctx.stroke();
+        } else if (cat.blink > 0.35) {
+          ctx.strokeStyle = '#483022'; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.moveTo(-7.6, -0.5); ctx.lineTo(-2.8, -0.5); ctx.moveTo(2.8, -0.5); ctx.lineTo(7.6, -0.5); ctx.stroke();
+        } else {
+          ctx.fillStyle = '#4a3220';
+          ctx.beginPath(); ctx.arc(-5.2 + lookX, -0.6 + lookY, 2.35, 0, TAU); ctx.arc(5.2 + lookX, -0.6 + lookY, 2.35, 0, TAU); ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath(); ctx.arc(-5.9 + lookX, -1.5 + lookY, 0.9, 0, TAU); ctx.arc(4.5 + lookX, -1.5 + lookY, 0.9, 0, TAU); ctx.fill();
+        }
+        // 小粉鼻 + 甜美小猫嘴 ω + 细柔胡须 + 暖粉腮红
+        ctx.fillStyle = '#f28fa2'; ctx.beginPath(); ctx.moveTo(-1.8, 2.4); ctx.lineTo(1.8, 2.4); ctx.lineTo(0, 4.2); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = '#6c4836'; ctx.lineWidth = 0.95;
+        ctx.beginPath(); ctx.moveTo(-3.2, 5.2); ctx.quadraticCurveTo(-1.6, 6.8, 0, 5.0); ctx.quadraticCurveTo(1.6, 6.8, 3.2, 5.2); ctx.stroke();
+        ctx.fillStyle = 'rgba(255,158,176,0.45)';
+        ctx.beginPath(); ctx.ellipse(-8.6, 3.0, 2.4, 1.3, 0, 0, TAU); ctx.ellipse(8.6, 3.0, 2.4, 1.3, 0, 0, TAU); ctx.fill();
+        ctx.strokeStyle = 'rgba(130,86,58,0.45)'; ctx.lineWidth = 0.7;
+        ctx.beginPath();
+        ctx.moveTo(-10, 2.8); ctx.lineTo(-17, 1.8); ctx.moveTo(-10, 4.8); ctx.lineTo(-16.5, 5.6);
+        ctx.moveTo(10, 2.8); ctx.lineTo(17, 1.8); ctx.moveTo(10, 4.8); ctx.lineTo(16.5, 5.6);
+        ctx.stroke();
+        ctx.restore();
+        // 4) 搭在底边的小奶油肉爪
+        ctx.fillStyle = '#fff5e8'; ctx.strokeStyle = 'rgba(136,78,38,0.4)'; ctx.lineWidth = 0.75;
+        ctx.beginPath(); ctx.ellipse(-7.5, 13.5, 4.2, 3.0, 0, 0, TAU); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.ellipse(7.5, 13.5, 4.2, 3.0, 0, 0, TAU); ctx.fill(); ctx.stroke();
         ctx.restore();
         if (catEmotes.length) {
           ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -3420,10 +3721,11 @@
         if (typeof lastState.onChime === 'function') lastState.onChime();
         return true;
       }
-      // 2.5) 点击芒草丛小橘猫：竖耳朵翘尾巴并冒出开心音符 ♪
-      if (cat && Math.hypot(x - cat.x, y - (cat.y - 6)) <= 38) {
+      // 2.5) 点击芒草丛小橘猫：竖耳朵开心眯眼笑 ^ ^、翘尾巴并冒出音符 ♪
+      if (cat && Math.hypot(x - cat.x, y - (cat.y - 6)) <= 40) {
         cat.perk = 1.0;
-        if (catEmotes.length < 4) catEmotes.push({ text: Math.random() < 0.5 ? '♪' : '♥', x: cat.x, y: cat.y - 28, vy: -22, life: 1.7, max: 1.7 });
+        cat.happy = 2.2;
+        if (catEmotes.length < 4) catEmotes.push({ text: Math.random() < 0.5 ? '♪' : '♥', x: cat.x, y: cat.y - 34, vy: -22, life: 1.7, max: 1.7 });
         if (typeof lastState.onChime === 'function') lastState.onChime();
         return true;
       }
@@ -3531,15 +3833,17 @@
     var prevKnotX = 0, prevKnotY = 0, hasPrevKnot = false;
 
     function winterItemFactory(t, depth, tip) {
-      return { t: t, side: Math.random() < 0.5 ? -1 : 1, off: rand(0.4, 1.1), kind: tip ? 'berry' : 'crystal', sc: rand(0.45, 0.75), ph: rand(0, TAU) };
+      var r = Math.random();
+      var kind = tip ? (r < 0.65 ? 'berry' : 'pine') : (r < 0.45 ? 'pine' : r < 0.78 ? 'crystal' : 'berry');
+      return { t: t, side: Math.random() < 0.5 ? -1 : 1, off: rand(0.4, 1.15), kind: kind, sc: rand(0.55, 0.88), ph: rand(0, TAU) };
     }
 
     function buildScenery(st) {
       var s = st.layout.stage;
-      var L = marginForBranches(st) * 0.85;
+      var L = marginForBranches(st) * 0.92;
       trees = [
-        buildSkeletalTree(s.left - 8, s.top - 8, 1, L, 5.4, 2, winterItemFactory),
-        buildSkeletalTree(s.right + 8, s.top - 8, -1, L * 0.86, 4.8, 2, winterItemFactory)
+        buildSkeletalTree(s.left - 8, s.top - 8, 1, L, 6.2, 3, winterItemFactory),
+        buildSkeletalTree(s.right + 8, s.top - 8, -1, L * 0.88, 5.6, 3, winterItemFactory)
       ];
       snowmanX = resolveCornerAnchor(st.layout, true, 82).x;
     }
@@ -4042,12 +4346,33 @@
       drawSprite(ctx, frostSp, s.left, s.top, 0.96, 0.96, 0, isDark ? 0.68 : 0.68);
       drawSprite(ctx, frostSp, s.right, s.top, -0.96, 0.96, 0, isDark ? 0.68 : 0.68);
 
-      renderSkeletalTrees(ctx, trees, wind, st, pal, isDark, drawList);
+      drawCanopyWash(ctx, st, isDark, '182,216,255', '214,234,255', 0.9);
+      renderSkeletalTrees(ctx, trees, wind, st, pal, isDark, drawList, { snowCap: true });
       var berrySp = st.bank.get('winterBerry'), c3 = st.bank.get('snowCrystal3');
       for (var di = 0; di < drawList.length; di++) {
         var d = drawList[di], it = d.it;
-        if (it.kind === 'berry') drawSprite(ctx, berrySp, d.x, d.y + 4, it.sc, it.sc, 0, 0.88);
-        else drawSprite(ctx, c3, d.x, d.y, it.sc * 0.55, it.sc * 0.55, st.time * 0.2 + it.ph, 0.65);
+        if (it.kind === 'berry') {
+          drawSprite(ctx, berrySp, d.x, d.y + 4, it.sc * 1.08, it.sc * 1.08, 0, 0.94);
+        } else if (it.kind === 'pine') {
+          // 霜雪松针扇簇（淡青灰松针 + 枝尖霜白）
+          ctx.save();
+          ctx.translate(d.x, d.y);
+          ctx.rotate(d.ang + it.side * 0.65);
+          ctx.lineCap = 'round';
+          for (var pn = -2; pn <= 2; pn++) {
+            var pa = pn * 0.24;
+            var pl = (10 + (2 - Math.abs(pn)) * 2.2) * it.sc;
+            ctx.strokeStyle = isDark ? 'rgba(136,184,196,0.72)' : 'rgba(104,152,162,0.68)';
+            ctx.lineWidth = 1.45;
+            ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(pa) * pl, Math.sin(pa) * pl); ctx.stroke();
+            ctx.strokeStyle = isDark ? 'rgba(232,246,255,0.65)' : 'rgba(255,255,255,0.85)';
+            ctx.lineWidth = 0.85;
+            ctx.beginPath(); ctx.moveTo(Math.cos(pa) * pl * 0.55, Math.sin(pa) * pl * 0.55); ctx.lineTo(Math.cos(pa) * pl, Math.sin(pa) * pl); ctx.stroke();
+          }
+          ctx.restore();
+        } else {
+          drawSprite(ctx, c3, d.x, d.y, it.sc * 0.6, it.sc * 0.6, st.time * 0.2 + it.ph, 0.72);
+        }
       }
 
       // 钻石尘冬日星芒
@@ -4199,27 +4524,59 @@
         ctx.restore();
       }
       drawRopeScarf(ctx, pal, pose);
-      // 雪人身边陪伴的红豆眼迷你小雪兔（暴风雪时紧挨着雪人，点击或雪人转圈时会跟着蹦一下）
+      // 雪人身边立体雪雕红豆眼小雪兔（3D 柔光球体 + 摇摆粉耳 + 眨眼 + 弹性蹦跳 + 底部雪影）
       var bunnyDir = snowmanX > s.left + s.width * 0.5 ? -1 : 1;
-      var bunnyX = snowmanX + bunnyDir * (44 - huddleAmt * 7);
-      var bunnyY = s.bottom - 11 - Math.sin(bunnyHop * Math.PI) * 12;
+      var bunnyX = snowmanX + bunnyDir * (46 - huddleAmt * 8);
+      var bHopArc = Math.sin(bunnyHop * Math.PI);
+      var bunnyY = s.bottom - 12 - bHopArc * 16;
+      var bSqX = 1 - bHopArc * 0.12 + huddleAmt * 0.06;
+      var bSqY = 1 + bHopArc * 0.16 - huddleAmt * 0.08;
+      var bBreath = st.reducedMotion ? 0 : Math.sin(st.time * 2.8 + 1.1) * 0.025;
+      var earWig = st.reducedMotion ? 0 : Math.sin(st.time * 3.2) * 0.10;
       ctx.save();
+      // 柔和地面雪影
+      ctx.fillStyle = isDark ? 'rgba(10,18,36,0.28)' : 'rgba(130,156,192,0.24)';
+      ctx.beginPath(); ctx.ellipse(bunnyX, s.bottom - 3, 14 * (1 - bHopArc * 0.25), 3.4, 0, 0, TAU); ctx.fill();
       ctx.translate(bunnyX, bunnyY);
-      ctx.scale(bunnyDir, 1 - huddleAmt * 0.08);
-      // 柔和圆润雪兔身子 + 小绒球尾巴
-      ctx.fillStyle = pal.snowMid || '#f4f9ff';
-      ctx.strokeStyle = pal.snowmanInk; ctx.lineWidth = 0.75;
-      ctx.beginPath(); ctx.ellipse(0, 0, 11.5, 8.2, 0, 0, TAU); ctx.fill(); ctx.stroke();
-      ctx.beginPath(); ctx.arc(-11.5, 1, 3.2, 0, TAU); ctx.fill(); ctx.stroke();
-      // 两只粉嫩小兔耳（暴风雪时微微向后贴低）
-      var earTilt = -0.35 - huddleAmt * 0.35;
-      ctx.fillStyle = '#f8c6d2';
-      ctx.beginPath(); ctx.ellipse(-1.5, -9, 2.6, 6.2, earTilt, 0, TAU); ctx.fill(); ctx.stroke();
-      ctx.beginPath(); ctx.ellipse(3.0, -9.2, 2.5, 6.0, earTilt + 0.25, 0, TAU); ctx.fill(); ctx.stroke();
-      // 晶亮小红豆眼 + 淡粉腮红
-      ctx.fillStyle = '#d94c64'; ctx.beginPath(); ctx.arc(6.5, -1.8, 1.5, 0, TAU); ctx.fill();
-      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(6.9, -2.3, 0.5, 0, TAU); ctx.fill();
-      ctx.fillStyle = 'rgba(255,168,188,0.52)'; ctx.beginPath(); ctx.ellipse(4.8, 1.2, 2.2, 1.2, 0, 0, TAU); ctx.fill();
+      ctx.scale(bunnyDir * bSqX, bSqY + bBreath);
+      // 1) 蓬松棉球小尾巴
+      ctx.fillStyle = '#ffffff'; ctx.strokeStyle = pal.snowmanInk; ctx.lineWidth = 0.75;
+      ctx.beginPath(); ctx.arc(-13.5, 1.5, 4.0, 0, TAU); ctx.fill(); ctx.stroke();
+      // 2) 立体水彩雪球圆胖身子
+      var bBodyG = ctx.createRadialGradient(2, -4, 1.5, 0, 1, 15);
+      bBodyG.addColorStop(0, '#ffffff');
+      bBodyG.addColorStop(0.62, pal.snowMid || '#eef5ff');
+      bBodyG.addColorStop(1, isDark ? '#aec4e2' : '#cfe0f5');
+      ctx.fillStyle = bBodyG;
+      ctx.beginPath(); ctx.ellipse(-1, 1.5, 13.0, 9.6, 0, 0, TAU); ctx.fill(); ctx.stroke();
+      // 3) 可微动双耳（后耳 + 前耳，含柔和樱粉内耳与暴风雪贴耳）
+      var earBaseTilt = -0.28 - huddleAmt * 0.45;
+      for (var be = 0; be < 2; be++) {
+        ctx.save();
+        ctx.translate(be === 0 ? 1.5 : 5.2, -9.2);
+        ctx.rotate(earBaseTilt + (be === 0 ? -0.18 + earWig : 0.16 - earWig * 0.8));
+        ctx.fillStyle = bBodyG; ctx.strokeStyle = pal.snowmanInk; ctx.lineWidth = 0.75;
+        ctx.beginPath(); ctx.ellipse(0, -5.5, 3.0, 7.2, 0, 0, TAU); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = 'rgba(248,186,204,0.78)';
+        ctx.beginPath(); ctx.ellipse(0.3, -5.2, 1.45, 4.8, 0, 0, TAU); ctx.fill();
+        ctx.restore();
+      }
+      // 4) 圆润小兔脑袋（立体雪球高光）
+      var bHeadG = ctx.createRadialGradient(5, -6, 1, 6, -3, 10);
+      bHeadG.addColorStop(0, '#ffffff'); bHeadG.addColorStop(0.68, pal.snowMid || '#eef5ff'); bHeadG.addColorStop(1, isDark ? '#b4cae6' : '#d2e2f6');
+      ctx.fillStyle = bHeadG;
+      ctx.beginPath(); ctx.arc(6.2, -3.2, 8.2, 0, TAU); ctx.fill(); ctx.stroke();
+      // 5) 晶亮小红豆眼（带星点高光 + 暴风雪眯眼）+ 粉嫩微动小鼻子 + 腮红
+      if (huddleAmt > 0.48) {
+        ctx.strokeStyle = '#c84862'; ctx.lineWidth = 1.4; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(8.5, -5.2); ctx.lineTo(11.2, -3.8); ctx.lineTo(8.5, -2.4); ctx.stroke();
+      } else {
+        ctx.fillStyle = '#d64560'; ctx.beginPath(); ctx.arc(9.8, -4.4, 1.85, 0, TAU); ctx.fill();
+        ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(10.3, -5.0, 0.65, 0, TAU); ctx.fill();
+      }
+      var noseTw = st.reducedMotion ? 0 : Math.sin(st.time * 7.5) * 0.35;
+      ctx.fillStyle = '#f28fa4'; ctx.beginPath(); ctx.arc(13.8, -2.0 + noseTw, 1.2, 0, TAU); ctx.fill();
+      ctx.fillStyle = 'rgba(255,168,192,0.56)'; ctx.beginPath(); ctx.ellipse(7.5, -0.6, 2.5, 1.4, 0, 0, TAU); ctx.fill();
       ctx.restore();
     }
 
