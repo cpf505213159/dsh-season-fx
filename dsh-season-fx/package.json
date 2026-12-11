@@ -1,11 +1,14 @@
 {
   "name": "dsh-season-fx",
-  "version": "1.0.0",
-  "description": "四季氛围特效插件（Season Atmosphere FX for DSH）：纯 Canvas 粒子引擎，春有樱瓣/蝴蝶/燕子，夏有阵雨/青蛙/萤火/蜻蜓，秋有随风翻飞的黄叶与大雁，冬有飘雪/雪人与极光流星。右下角悬浮胶囊可一键切换季节或跟随自然季节。唯美动漫感、零依赖、不影响 UI 操作。",
+  "version": "2.0.0",
+  "description": "四季氛围特效插件（Season Atmosphere FX for DSH v3）：日系唯美动漫风零依赖插件，边框与输入框聚光构图，自动适配浅/深色主题。春有樱枝花丛/彩蝶/燕子，夏有间歇阵雨/涟漪/荷叶青蛙/萤火/蜻蜓，秋有阵风银杏红枫/大雁，冬有仿 Google Antigravity 霜雪输入框/六角雪花/红围巾小雪人。",
   "type": "module",
   "main": "lib/index.js",
   "files": [
     "lib/index.js",
+    "lib/art.js",
+    "lib/dom.js",
+    "lib/scenes.js",
     "lib/season-fx.js",
     "cordis.patch.yml",
     "README.md"

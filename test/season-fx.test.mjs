@@ -1,0 +1,523 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { fileURLToPath } from 'node:url'
+import { dirname, join } from 'node:path'
+import { createMockEnv } from './helpers/mock-dom.mjs'
+
+const __dirname = dirname(fileURLToPath(import.meta.url))
+const LIB_DIR = join(__dirname, '..', 'dsh-season-fx', 'lib')
+
+const EXPECTED_SPRITE_KEYS = [
+  'petal1', 'petal2', 'leafSpring', 'flowerBlossom', 'branchSpring', 'bushSpring',
+  'butterflyBlue', 'butterflyPink', 'swallowGlide', 'swallowBeat',
+  'lotusLeaf', 'lotusBud', 'frogIdle', 'frogBlink', 'frogCrouch', 'frogJump', 'dragonfly',
+  'ginkgo', 'maple', 'birch', 'gooseUp', 'gooseDown',
+  'snowCrystal1', 'snowCrystal2', 'snowCrystal3', 'frostCorner', 'snowmanBody', 'snowmanScarf'
+]
+
+test('Task 1: art.js exposes dual-theme palettes with vivid light-mode snow contrast', () => {
+  const env = createMockEnv()
+  env.runFile(join(LIB_DIR, 'art.js'))
+
+  const art = env.window.__DSH_SEASON_FX__?.art
+  assert.ok(art, 'art namespace must exist')
+  for (const theme of ['light', 'dark']) {
+    for (const season of ['spring', 'summer', 'autumn', 'winter']) {
+      assert.ok(art.PALETTES[theme]?.[season], `palette missing for ${theme}.${season}`)
+    }
+  }
+  assert.notEqual(
+    art.PALETTES.light.winter.snowCore.toLowerCase(),
+    '#ffffff',
+    'light mode snowflake core must not be invisible white-on-white'
+  )
+  assert.deepEqual([...art.SPRITE_KEYS], EXPECTED_SPRITE_KEYS)
+})
+
+test('Task 1: SpriteBank synchronously rasterizes every sprite via Path2D with zero Image/CSP usage', () => {
+  const env = createMockEnv({ dpr: 2 })
+  env.runFile(join(LIB_DIR, 'art.js'))
+
+  const { createSpriteBank, SPRITE_KEYS } = env.window.__DSH_SEASON_FX__.art
+  const bank = createSpriteBank('light', 2)
+  assert.equal(bank.theme, 'light')
+  assert.equal(bank.dpr, 2)
+
+  for (const key of SPRITE_KEYS) {
+    const sp = bank.get(key)
+    assert.ok(sp && sp.canvas, `sprite ${key} must return canvas`)
+    assert.ok(sp.w > 0 && sp.h > 0, `sprite ${key} must have positive logical dimensions`)
+    assert.equal(sp.canvas.width, Math.round(sp.w * 2), `sprite ${key} canvas width scaled by dpr`)
+    assert.equal(sp.canvas.height, Math.round(sp.h * 2), `sprite ${key} canvas height scaled by dpr`)
+    assert.equal(bank.get(key), sp, `sprite ${key} must be cached`)
+  }
+
+  assert.ok(env.path2DCalls.length >= SPRITE_KEYS.length, 'sprites must use Path2D vector paths')
+  assert.equal(env.imageConstructed, 0, 'CSP safety: must never instantiate Image or load data:/blob: URLs')
+
+  const before = bank.get('snowCrystal1')
+  bank.rebuild('dark', 1.5)
+  assert.equal(bank.theme, 'dark')
+  assert.equal(bank.dpr, 1.5)
+  const after = bank.get('snowCrystal1')
+  assert.notEqual(after, before, 'rebuild must invalidate cached sprites')
+  assert.equal(after.canvas.width, Math.round(after.w * 1.5))
+})
+
+test('Task 2: LayoutAnchor falls back gracefully when no composer exists', () => {
+  const env = createMockEnv({ width: 1280, height: 800 })
+  env.runFile(join(LIB_DIR, 'dom.js'))
+
+  const { createLayoutAnchor } = env.window.__DSH_SEASON_FX__.dom
+  const anchor = createLayoutAnchor(() => {})
+  const info = anchor.measure()
+  assert.equal(info.composer, null)
+  assert.deepEqual({ ...info.stage }, { left: 0, top: 0, right: 1280, bottom: 800, width: 1280, height: 800 })
+  assert.equal(info.bottomRightOccupied, false)
+})
+
+test('Task 2: LayoutAnchor detects shadow-DOM composer, narrows stage for sidebar, and flags bottom-right widget', () => {
+  const env = createMockEnv({ width: 1440, height: 900 })
+  const { document } = env
+
+  // 左侧边栏 (260px) + 右侧聊天主区 (left: 260, width: 1180)
+  const sidebar = document.createElement('aside')
+  sidebar._rect = { left: 0, top: 0, right: 260, bottom: 900, width: 260, height: 900 }
+  document.body.appendChild(sidebar)
+
+  const chatPane = document.createElement('main')
+  chatPane._rect = { left: 260, top: 0, right: 1440, bottom: 900, width: 1180, height: 900 }
+  chatPane._computedStyle.backgroundColor = 'rgb(20, 22, 28)'
+  document.body.appendChild(chatPane)
+
+  // Shadow DOM 宿主内的输入框卡片
+  const host = document.createElement('div')
+  host._rect = { left: 320, top: 720, right: 1380, bottom: 874, width: 1060, height: 154 }
+  chatPane.appendChild(host)
+  const sr = host.attachShadow({ mode: 'open' })
+
+  const composerCard = document.createElement('div')
+  composerCard.setAttribute('class', 'composer')
+  composerCard._rect = { left: 400, top: 752, right: 1300, bottom: 868, width: 900, height: 116 }
+  composerCard._computedStyle.borderRadius = '18px'
+  composerCard._computedStyle.backgroundColor = 'rgb(30, 34, 42)'
+  sr.appendChild(composerCard)
+
+  const ta = document.createElement('textarea')
+  ta._rect = { left: 416, top: 766, right: 1284, bottom: 822, width: 868, height: 56 }
+  composerCard.appendChild(ta)
+
+  // 右下角已存在固定挂件（模拟 dsh-whale-widget）
+  const whale = document.createElement('div')
+  whale.setAttribute('id', 'dsh-whale-widget')
+  whale._computedStyle.position = 'fixed'
+  whale._rect = { left: 1348, top: 808, right: 1424, bottom: 884, width: 76, height: 76 }
+  document.body.appendChild(whale)
+
+  env.runFile(join(LIB_DIR, 'dom.js'))
+  const { createLayoutAnchor, detectTheme } = env.window.__DSH_SEASON_FX__.dom
+  const anchor = createLayoutAnchor(() => {})
+  const info = anchor.measure()
+
+  assert.ok(info.composer, 'must locate composer inside open shadowRoot')
+  assert.equal(info.composer.left, 400)
+  assert.equal(info.composer.top, 752)
+  assert.equal(info.composer.width, 900)
+  assert.equal(info.composer.radius, 18)
+  assert.equal(info.stage.left, 260, 'stage must frame chat pane instead of sidebar')
+  assert.equal(info.stage.width, 1180)
+  assert.equal(info.bottomRightOccupied, true, 'must flag fixed bottom-right widget')
+  assert.equal(detectTheme(info.stageEl), 'dark', 'ThemeDetector must sample stage container luminance')
+})
+
+test('Task 2: LayoutAnchor ignores centered max-width wrapper and frames full viewport corners', () => {
+  const env = createMockEnv({ width: 1440, height: 900 })
+  const { document } = env
+
+  const centeredStage = document.createElement('div')
+  centeredStage.setAttribute('class', 'stage')
+  centeredStage._rect = { left: 270, top: 0, right: 1170, bottom: 900, width: 900, height: 900 }
+  document.body.appendChild(centeredStage)
+
+  const composer = document.createElement('div')
+  composer.setAttribute('class', 'composer')
+  composer._rect = { left: 314, top: 750, right: 1126, bottom: 872, width: 812, height: 122 }
+  centeredStage.appendChild(composer)
+
+  env.runFile(join(LIB_DIR, 'dom.js'))
+  const { createLayoutAnchor } = env.window.__DSH_SEASON_FX__.dom
+  const info = createLayoutAnchor(() => {}).measure()
+  assert.ok(info.composer)
+  assert.equal(info.stage.left, 0, 'centered max-width column must not be mistaken for a sidebar layout')
+  assert.equal(info.stage.width, 1440)
+})
+
+test('Task 2: ControlPill uses inline styles only (zero <style> tags), docks top-right, and persists v3 prefs', () => {
+  const env = createMockEnv()
+  env.runFile(join(LIB_DIR, 'dom.js'))
+
+  const { createControlPill, loadPrefs, savePrefs, STORAGE_KEY } = env.window.__DSH_SEASON_FX__.dom
+  assert.equal(STORAGE_KEY, 'dsh-season-fx:v3')
+
+  savePrefs({ season: 'autumn', enabled: true })
+  assert.deepEqual({ ...loadPrefs() }, { season: 'autumn', enabled: true })
+
+  let picked = null
+  let toggled = null
+  const pill = createControlPill({
+    season: 'autumn',
+    enabled: true,
+    theme: 'light',
+    onSeason: (s) => { picked = s },
+    onToggle: (b) => { toggled = b }
+  })
+
+  assert.equal(env.createdTags.includes('STYLE'), false, 'CSP safety: ControlPill must not inject <style> tags')
+  assert.equal(pill.el.style.position, 'fixed')
+  assert.equal(pill.el.style.top, '14px')
+  assert.equal(pill.el.style.right, '16px')
+
+  const springBtn = pill.el.querySelector('[data-season="spring"]')
+  assert.ok(springBtn, 'spring button must exist')
+  springBtn.click()
+  assert.equal(picked, 'spring')
+
+  const toggleBtn = pill.el.querySelector('[data-action="toggle"]')
+  assert.ok(toggleBtn, 'hide/show toggle button must exist')
+  toggleBtn.click()
+  assert.equal(toggled, false)
+
+  pill.destroy()
+  assert.equal(pill.el.parentNode, null)
+})
+
+function makeSceneState(env, overrides = {}) {
+  const { createSpriteBank } = env.window.__DSH_SEASON_FX__.art
+  const theme = overrides.theme || 'light'
+  const width = overrides.width || 1440
+  const height = overrides.height || 900
+  const layout = overrides.layout || {
+    width,
+    height,
+    stage: { left: 0, top: 0, right: width, bottom: height, width, height },
+    composer: { left: 270, top: 752, right: 1170, bottom: 874, width: 900, height: 122, radius: 18 },
+    bottomRightOccupied: false
+  }
+  return {
+    width,
+    height,
+    layout,
+    theme,
+    bank: createSpriteBank(theme, 2),
+    reducedMotion: !!overrides.reducedMotion,
+    mouse: overrides.mouse || { x: -999, y: -999, vx: 0, vy: 0, active: false },
+    time: 0
+  }
+}
+
+test('Task 3: All 4 scenes update and render cleanly with composer, without composer, and when bottom-right is occupied', () => {
+  const env = createMockEnv()
+  env.runFile(join(LIB_DIR, 'art.js'))
+  env.runFile(join(LIB_DIR, 'scenes.js'))
+
+  const { SEASONS, createScene } = env.window.__DSH_SEASON_FX__.scenes
+  assert.deepEqual([...SEASONS], ['spring', 'summer', 'autumn', 'winter'])
+
+  const canvas = env.document.createElement('canvas')
+  canvas.width = 1440
+  canvas.height = 900
+  const ctx = canvas.getContext('2d')
+
+  for (const season of SEASONS) {
+    for (const variant of [
+      { label: 'with-composer', layout: undefined },
+      {
+        label: 'no-composer',
+        layout: {
+          width: 1440, height: 900,
+          stage: { left: 0, top: 0, right: 1440, bottom: 900, width: 1440, height: 900 },
+          composer: null,
+          bottomRightOccupied: false
+        }
+      },
+      {
+        label: 'bottom-right-occupied',
+        layout: {
+          width: 1440, height: 900,
+          stage: { left: 260, top: 0, right: 1440, bottom: 900, width: 1180, height: 900 },
+          composer: { left: 380, top: 752, right: 1280, bottom: 874, width: 900, height: 122, radius: 18 },
+          bottomRightOccupied: true
+        }
+      }
+    ]) {
+      const state = makeSceneState(env, { layout: variant.layout })
+      const sc = createScene(season)
+      sc.init(state)
+      for (let i = 0; i < 60; i++) {
+        state.time += 0.016
+        sc.update(0.016, state)
+      }
+      ctx.ops.length = 0
+      sc.renderBack(ctx, state)
+      sc.renderFront(ctx, state)
+      assert.ok(ctx.ops.length > 5, `${season} (${variant.label}) must issue canvas draw ops`)
+    }
+  }
+})
+
+test('Task 3: Summer intermittent rain cycle, Autumn gust & composer leaf settling, Winter frost & collision shift, and reduced-motion mode', () => {
+  const env = createMockEnv()
+  env.runFile(join(LIB_DIR, 'art.js'))
+  env.runFile(join(LIB_DIR, 'scenes.js'))
+  const { createScene } = env.window.__DSH_SEASON_FX__.scenes
+
+  // Spring: butterflies + swallows
+  const spState = makeSceneState(env)
+  const sp = createScene('spring')
+  sp.init(spState)
+  for (let i = 0; i < 40; i++) { spState.time += 0.05; sp.update(0.05, spState) }
+  const spDbg = sp.getDebugState()
+  assert.ok(spDbg.butterflies >= 2 && spDbg.butterflies <= 4, 'spring should have 2-4 butterflies')
+  assert.ok(spDbg.petals > 10, 'spring should have sakura petals & leaves')
+
+  // Summer: intermittent rain state machine + triggerEvent('rain')
+  const suState = makeSceneState(env)
+  const su = createScene('summer')
+  su.init(suState)
+  assert.equal(su.getDebugState().weatherPhase, 'clear', 'summer starts clear before intermittent showers')
+  su.triggerEvent('rain')
+  for (let i = 0; i < 120; i++) { suState.time += 0.05; su.update(0.05, suState) }
+  const suRainDbg = su.getDebugState()
+  assert.ok(suRainDbg.rainIntensity > 0.6, 'rain intensity should ramp up after rain trigger')
+  assert.ok(suRainDbg.ripples > 0, 'rain hitting composer/bottom should create ripples')
+
+  // Autumn: gust + leaf settling on composer + geese
+  const auState = makeSceneState(env)
+  const au = createScene('autumn')
+  au.init(auState)
+  for (let i = 0; i < 160; i++) { auState.time += 0.05; au.update(0.05, auState) }
+  const auDbgBefore = au.getDebugState()
+  assert.ok(auDbgBefore.geeseCount >= 5 && auDbgBefore.geeseCount <= 7, 'autumn geese V-formation has 5-7 birds')
+  assert.ok(auDbgBefore.settledLeaves <= 10, 'settled leaves capped to keep composer tidy')
+  au.triggerEvent('gust')
+  for (let i = 0; i < 30; i++) { auState.time += 0.05; au.update(0.05, auState) }
+  assert.ok(au.getDebugState().gust > 0.5, 'gust intensity must surge on triggerEvent(gust)')
+
+  // Winter: frost builds up & snowman relocates when bottom-right is occupied
+  const wiFreeState = makeSceneState(env)
+  const wiFree = createScene('winter')
+  wiFree.init(wiFreeState)
+  for (let i = 0; i < 80; i++) { wiFreeState.time += 0.05; wiFree.update(0.05, wiFreeState) }
+  const wiFreeDbg = wiFree.getDebugState()
+  assert.ok(wiFreeDbg.frostLevel > 0.3, 'winter frost on composer builds up over time')
+
+  const wiOccState = makeSceneState(env, {
+    layout: {
+      width: 1440, height: 900,
+      stage: { left: 260, top: 0, right: 1440, bottom: 900, width: 1180, height: 900 },
+      composer: { left: 380, top: 752, right: 1280, bottom: 874, width: 900, height: 122, radius: 18 },
+      bottomRightOccupied: true
+    }
+  })
+  const wiOcc = createScene('winter')
+  wiOcc.init(wiOccState)
+  assert.ok(wiOcc.getDebugState().snowmanX < wiFreeDbg.snowmanX - 100, 'snowman must shift away from occupied bottom-right corner')
+
+  // Reduced motion suppresses rapid rain/gusts
+  const rmState = makeSceneState(env, { reducedMotion: true })
+  const suRm = createScene('summer')
+  suRm.init(rmState)
+  suRm.triggerEvent('rain')
+  for (let i = 0; i < 40; i++) { rmState.time += 0.05; suRm.update(0.05, rmState) }
+  assert.equal(suRm.getDebugState().rainIntensity, 0, 'reduced-motion must suppress rapid rain')
+
+  // Resize must NOT reset active weather state (rain, gusts, frost)
+  su.triggerEvent('rain')
+  su.resize(suState)
+  assert.ok(su.getDebugState().rainIntensity > 0.8, 'summer resize must preserve active rain')
+
+  au.triggerEvent('gust')
+  au.resize(auState)
+  assert.ok(au.getDebugState().gust > 0.8, 'autumn resize must preserve active gust')
+
+  wiFree.resize(wiFreeState)
+  assert.ok(wiFree.getDebugState().frostLevel >= wiFreeDbg.frostLevel, 'winter resize must preserve frostLevel')
+})
+
+test('Task 4: SeasonFX v3 mount/unmount lifecycle, dt clamping, visibility pause, and persistence', () => {
+  const env = createMockEnv({ width: 1440, height: 900, dpr: 2 })
+  env.runFile(join(LIB_DIR, 'art.js'))
+  env.runFile(join(LIB_DIR, 'dom.js'))
+  env.runFile(join(LIB_DIR, 'scenes.js'))
+  env.runFile(join(LIB_DIR, 'season-fx.js'))
+
+  const SFX = env.window.SeasonFX
+  assert.equal(SFX.__v, 3.0)
+
+  // 重复 mount 不泄漏 canvas 或 pill
+  SFX.mount({ season: 'spring' })
+  SFX.mount({ season: 'spring' })
+  assert.equal(env.document.querySelectorAll('.dsf-canvas').length, 1)
+  assert.equal(env.document.querySelectorAll('[data-dsf-ui="1"]').length, 1)
+  assert.equal(env.document.querySelector('.dsf-canvas').style.pointerEvents, 'none')
+  assert.equal(env.rafQueue.size, 1)
+
+  // 超大 dt 尖峰（切后台 5 分钟）必须被钳制到 <= 0.05s
+  const tBefore = SFX.instance.state.time
+  env.stepFrame(300000)
+  const dtApplied = SFX.instance.state.time - tBefore
+  assert.ok(dtApplied > 0 && dtApplied <= 0.051, `dt must be clamped <= 0.05s, got ${dtApplied}`)
+
+  // visibilitychange 切后台暂停 RAF，恢复后重启
+  env.document.hidden = true
+  env.document.dispatchEvent('visibilitychange')
+  assert.equal(env.rafQueue.size, 0, 'RAF must pause when document.hidden')
+  env.document.hidden = false
+  env.document.dispatchEvent('visibilitychange')
+  assert.equal(env.rafQueue.size, 1, 'RAF must resume when visible again')
+
+  // 切换季节与主题并持久化
+  SFX.setSeason('autumn')
+  SFX.setTheme('dark')
+  const st = SFX.getState()
+  assert.equal(st.season, 'autumn')
+  assert.equal(st.resolvedSeason, 'autumn')
+  assert.equal(st.resolvedTheme, 'dark')
+  assert.equal(SFX.instance.state.bank.theme, 'dark')
+  const saved = JSON.parse(env.window.localStorage.getItem('dsh-season-fx:v3'))
+  assert.equal(saved.season, 'autumn')
+  assert.equal(saved.enabled, true)
+
+  // triggerEvent + crossfade 渲染无报错
+  SFX.triggerEvent('gust')
+  for (let i = 0; i < 10; i++) env.stepFrame(16.67)
+
+  // setEnabled(false) 停 RAF 并隐藏画布
+  SFX.setEnabled(false)
+  assert.equal(env.rafQueue.size, 0)
+  assert.equal(env.document.querySelector('.dsf-canvas').style.opacity, '0')
+  SFX.setEnabled(true)
+  assert.equal(env.rafQueue.size, 1)
+
+  // unmount 彻底清理 DOM、RAF 与监听器
+  SFX.unmount()
+  assert.equal(env.document.querySelectorAll('.dsf-canvas').length, 0)
+  assert.equal(env.document.querySelectorAll('[data-dsf-ui="1"]').length, 0)
+  assert.equal(env.rafQueue.size, 0)
+  assert.equal(SFX.instance, null)
+})
+
+test('Task 5: DSH host plugin concatenates all 4 v3 modules into /dsh-season/season-fx.js and injects idempotently', async () => {
+  const { pathToFileURL } = await import('node:url')
+  const mod = await import(pathToFileURL(join(LIB_DIR, 'index.js')).href + '?t=' + Date.now())
+  const plugin = mod.default
+  assert.equal(plugin.name, 'dsh-season-fx')
+
+  const injectHandlers = []
+  let registeredRoute = null
+  let indexTap = null
+  const root = {
+    effect() {},
+    on(event, fn) { if (event === 'webserver/index-inject') injectHandlers.push(fn); return () => {} },
+    inject(deps, fn) {
+      assert.deepEqual(deps, ['webServer'])
+      fn({
+        webServer: {
+          register(cfg) { registeredRoute = cfg; return () => {} },
+          tapIndex(fnTap) { indexTap = fnTap; return () => {} }
+        }
+      })
+    }
+  }
+  plugin.apply(root)
+
+  // 1) 桌面端 index-inject 幂等
+  const table = []
+  injectHandlers[0](table)
+  injectHandlers[0](table)
+  assert.equal(table.length, 1)
+  assert.ok(table[0].text.includes('/dsh-season/season-fx.js'))
+
+  // 2) Web 端 tapIndex 幂等
+  const html1 = indexTap('<html><body><div id="app"></div></body></html>')
+  const html2 = indexTap(html1)
+  assert.equal(html1, html2)
+  assert.ok(html1.includes('<script defer src="/dsh-season/season-fx.js"></script></body>'))
+
+  // 3) 路由实时拼接 4 个模块并自动挂载 v3
+  assert.equal(registeredRoute.path, '/dsh-season/season-fx.js')
+  let statusCode = 0
+  let headers = null
+  let body = ''
+  registeredRoute.handler({}, {
+    writeHead(code, hdrs) { statusCode = code; headers = hdrs },
+    end(payload) { body = payload }
+  })
+  assert.equal(statusCode, 200)
+  assert.equal(headers['Cache-Control'], 'no-store')
+  assert.ok(body.includes('createSpriteBank'), 'bundle must include art.js')
+  assert.ok(body.includes('createControlPill'), 'bundle must include dom.js')
+  assert.ok(body.includes('createScene'), 'bundle must include scenes.js')
+  assert.ok(body.includes('window.SeasonFX.mount'), 'bundle must include AUTOMOUNT')
+
+  // 直接在沙盒浏览器中执行拼接产物并确认自动挂载 v3 成功
+  const env = createMockEnv()
+  env.runCode(body, '/dsh-season/season-fx.js')
+  assert.equal(env.window.SeasonFX.__v, 3.0)
+  assert.ok(env.window.SeasonFX.instance, 'concatenated bundle must auto-mount SeasonFX')
+  assert.equal(env.document.querySelectorAll('.dsf-canvas').length, 1)
+  env.window.SeasonFX.unmount()
+})
+
+test('Final Fix 1: LayoutAnchor still locates composer after 1,500+ chat message DOM nodes', () => {
+  const env = createMockEnv({ width: 1440, height: 900 })
+  const { document } = env
+
+  const messages = document.createElement('div')
+  messages._rect = { left: 270, top: 0, right: 1170, bottom: 720, width: 900, height: 720 }
+  document.body.appendChild(messages)
+  for (let i = 0; i < 1500; i++) {
+    const line = document.createElement('span')
+    line._rect = { left: 280, top: i, right: 900, bottom: i + 16, width: 620, height: 16 }
+    messages.appendChild(line)
+  }
+
+  const host = document.createElement('div')
+  host._rect = { left: 270, top: 750, right: 1170, bottom: 874, width: 900, height: 124 }
+  document.body.appendChild(host)
+  const sr = host.attachShadow({ mode: 'open' })
+  const ta = document.createElement('textarea')
+  ta._rect = { left: 286, top: 762, right: 1154, bottom: 822, width: 868, height: 60 }
+  sr.appendChild(ta)
+
+  env.runFile(join(LIB_DIR, 'dom.js'))
+  const { createLayoutAnchor } = env.window.__DSH_SEASON_FX__.dom
+  const info = createLayoutAnchor(() => {}).measure()
+  assert.ok(info.composer, 'composer must still be found after 1,500+ prior chat DOM nodes')
+  assert.equal(info.composer.top, 762)
+})
+
+test('Final Fix 2: reducedMotion skips mid-air swallows, geese, and dragonfly in init and guards triggers', () => {
+  const env = createMockEnv()
+  env.runFile(join(LIB_DIR, 'art.js'))
+  env.runFile(join(LIB_DIR, 'scenes.js'))
+  const { createScene } = env.window.__DSH_SEASON_FX__.scenes
+
+  const rmState = makeSceneState(env, { reducedMotion: true })
+
+  const sp = createScene('spring')
+  sp.init(rmState)
+  assert.equal(sp.getDebugState().swallows, 0, 'reducedMotion spring must not freeze swallows mid-sky')
+
+  const su = createScene('summer')
+  su.init(rmState)
+  assert.equal(su.getDebugState().hasDragonfly, false, 'reducedMotion summer must not leave jittering dragonfly')
+  su.triggerEvent('rain')
+  assert.equal(su.getDebugState().rainIntensity, 0, 'reducedMotion summer must ignore triggerEvent(rain)')
+
+  const au = createScene('autumn')
+  au.init(rmState)
+  assert.equal(au.getDebugState().geeseCount, 0, 'reducedMotion autumn must not freeze geese mid-sky')
+  au.triggerEvent('gust')
+  assert.equal(au.getDebugState().gust, 0, 'reducedMotion autumn must ignore triggerEvent(gust)')
+})

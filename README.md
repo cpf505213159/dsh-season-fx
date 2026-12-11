@@ -1,23 +1,27 @@
-# dsh-season-fx · 四季氛围特效
+# dsh-season-fx · 唯美动漫风四季氛围特效 (v3)
 
-给 dsh Web GUI 加一层「唯美动漫风」四季氛围特效。纯 Canvas 粒子引擎，零依赖、零构建。
-**v2 设计**：极淡 · 半透明 · 细腻，覆盖在聊天区之上而不挡字；底部自带一层柔和季节光晕（蓝雾）。
+给 DSH（Web 端与 Electron 桌面端）叠加一层类似 **Google Antigravity (Frost & Snow Dust)** 的「唯美日系动漫风」四季氛围特效。纯浏览器矢量 `Path2D` + Canvas 2D 分层引擎，**零外部依赖、零构建、离线可用、免疫严格 CSP**。
 
-| 季节 | 动态元素 |
-|------|----------|
-| 🌸 春 | 淡粉细微粒飘落、翠绿光点、蝴蝶轻舞 |
-| ☀️ 夏 | 细微斜雨、青蛙、萤火、薄荷青微光 |
-| 🍂 秋 | 琥珀色微尘随风、大雁「人」字掠过 |
-| ❄️ 冬 | 冰蓝雪点、四角星芒、角落小雪人、冷蓝雾晕 |
+**v3 设计**：**边框 + 输入框聚光构图**，自动识别聊天区与输入框边界（支持开放 Shadow DOM、侧边栏与右下角挂件避让），自动适配浅色 / 深色主题，中间正文阅读区始终通透不挡字。
 
-附加：按时辰自动切换晨昏色调、`prefers-reduced-motion` 自动降载、切后台自动暂停、右下角悬浮胶囊可随时切换季节 / 自动 / 隐藏（记忆到 localStorage）。
+| 季节 | 唯美动态元素 |
+|------|--------------|
+| 🌸 春 | 角落轻摇樱花嫩绿枝条与花丛、3D 翻转樱瓣与新叶、双翼渐变彩蝶绕花翩飞、剪影燕子高空掠过、蒲公英绒絮 |
+| 🌧️ 夏 | 晴 ↔ 轻柔阵雨自然循环、雨滴命中输入框/底边溅起水花与涟漪、角落荷叶上眨眼并抛物线起跳的萌系青蛙、暖光萤火虫、晴日蜻蜓 |
+| 🍂 秋 | 阵风节奏 + 动漫风痕丝带、带叶脉的银杏/红枫/秋叶 3D 翻卷、落叶在输入框上沿短暂停留后被下阵风吹散、高空「人」字南飞大雁 |
+| ❄️ 冬 | 仿 Antigravity 输入框上沿蓬松积雪与冰晶霜花、3 款六角结晶雪花 + 景深雪粒、角落系红围巾的动漫小雪人（微晃/围巾飘动/抖雪）、冬日星芒 |
 
-## 文件
-- `dsh-season-fx/lib/season-fx.js` —— 引擎（IIFE，`window.SeasonFX`）
-- `dsh-season-fx/lib/index.js` —— dsh 宿主插件（tapIndex 注入脚本 + 提供 `/dsh-season/season-fx.js`；桌面端走 index-inject）
-- `dsh-season-fx/package.json` / `dsh-season-fx/cordis.patch.yml` —— 插件包与挂载层
-- `index.html` —— 仿真实聊天界面的交互预览页（`?season=spring|summer|autumn|winter`，`&bare=1` 隐藏切换胶囊）
-- `output/preview-*.png` —— 四时效果截图
+附加特性：右上角半隐磨砂悬浮胶囊（自动 / 春 / 夏 / 秋 / 冬 / 隐藏，记忆到 `localStorage['dsh-season-fx:v3']`）、鼠标轻扫微风互动、`prefers-reduced-motion` 自动降载、切后台自动暂停。
+
+## 文件结构
+- `dsh-season-fx/lib/art.js` —— 双主题动漫水彩配色与 `Path2D` 同步离屏 HiDPI 精灵缓存库
+- `dsh-season-fx/lib/dom.js` —— `LayoutAnchor`（输入框/侧边栏/挂件避让）、`ThemeDetector` 与零 `<style>` 注入的 `ControlPill`
+- `dsh-season-fx/lib/scenes.js` —— 四季生态状态机与分层渲染器
+- `dsh-season-fx/lib/season-fx.js` —— 主引擎调度器与 `window.SeasonFX` 公共 API（v3.0）
+- `dsh-season-fx/lib/index.js` —— DSH 宿主插件（按请求实时拼接 4 个引擎模块提供 `/dsh-season/season-fx.js`，Web 走 `tapIndex`，桌面端走 `webserver/index-inject`）
+- `index.html` —— 双主题交互预览页（支持 `?season=spring|summer|autumn|winter|auto&theme=light|dark&event=rain|gust&bare=1`）
+- `test/season-fx.test.mjs` —— 零依赖 `node --test` 自动化测试
+- `output/preview-*.png` —— 四季实拍预览图
 
 ## 安装（任选其一）
 1) 本机手动安装：
@@ -31,14 +35,8 @@
    ```powershell
    dsh plugin --profile web add link:<此目录>/dsh-season-fx
    ```
-   并把 `dsh-season-fx` 加入 profiles/web/package.json 的 `dsh.profile.bundles`。
+   并把 `dsh-season-fx` 加入 `profiles/web/package.json` 的 `dsh.profile.bundles`。
 
-## 生效
-安装后重启 `dsh web` 即挂载。改 `season-fx.js` 只需硬刷新页面（`Ctrl+F5`），无需重启（宿主按请求实时读文件）。
-
-## 卸载 / 回滚
-删除 `profiles/web/node_modules/dsh-season-fx`，并删掉 `cordis.patch.yml` 末尾三行；或删 package.json bundles 中的条目。
-
-## 配置
-- 强制某季：预览页 `?season=winter`；应用内点右下胶囊切换。
-- 想更明显/更淡：调 `season-fx.js` 里 `nSpec` 密度与 speck 的 `a` 透明度；`CFG[season].tint / glow` 控制季节雾色。
+## 生效与测试
+- 安装后重启 `dsh web` 即挂载；修改 `lib/*.js` 只需硬刷新页面（`Ctrl+F5`），宿主按请求实时拼接。
+- 运行单测：`node --test test/season-fx.test.mjs`

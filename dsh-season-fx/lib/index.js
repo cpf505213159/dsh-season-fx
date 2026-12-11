@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
-const ENGINE_PATH = join(__dirname, 'season-fx.js')
+const ENGINE_PARTS = ['art.js', 'dom.js', 'scenes.js', 'season-fx.js']
 
 const ROUTE = '/dsh-season/season-fx.js'
 
@@ -25,7 +25,8 @@ const AUTOMOUNT =
 
 function loadEngine() {
   try {
-    return readFileSync(ENGINE_PATH, 'utf8') + AUTOMOUNT
+    const chunks = ENGINE_PARTS.map((file) => readFileSync(join(__dirname, file), 'utf8'))
+    return chunks.join('\n;\n') + AUTOMOUNT
   } catch (err) {
     try { console.warn('[dsh-season-fx] 读取引擎失败：' + String((err && err.message) || err)) } catch (e) {}
     return '/* dsh-season-fx: engine not found */'
