@@ -465,6 +465,7 @@
       enabled: opts.enabled !== false,
       audio: !!opts.audio,
       nightPreview: !!opts.nightPreview,
+      intensity: opts.intensity === 'subtle' ? 'subtle' : 'normal',
       theme: opts.theme === 'dark' ? 'dark' : 'light',
       expanded: false
     };
@@ -599,6 +600,25 @@
     });
     panel.appendChild(audioBtn);
 
+    var intensityBtn = doc.createElement('button');
+    intensityBtn.setAttribute('type', 'button');
+    intensityBtn.setAttribute('data-action', 'intensity');
+    var ins = intensityBtn.style;
+    ins.border = '0';
+    ins.cursor = 'pointer';
+    ins.padding = '5px 7px';
+    ins.borderRadius = '999px';
+    ins.fontSize = '12px';
+    ins.lineHeight = '1';
+    ins.transition = 'background 0.2s ease, color 0.2s ease';
+    intensityBtn.addEventListener('click', function (ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      state.intensity = state.intensity === 'subtle' ? 'normal' : 'subtle';
+      if (typeof opts.onIntensity === 'function') opts.onIntensity(state.intensity);
+      applyStyles();
+    });
+    panel.appendChild(intensityBtn);
+
     var toggleBtn = doc.createElement('button');
     toggleBtn.setAttribute('type', 'button');
     toggleBtn.setAttribute('data-action', 'toggle');
@@ -663,6 +683,16 @@
         ? (dark ? 'rgba(130, 178, 255, 0.24)' : 'rgba(43, 51, 64, 0.12)')
         : 'transparent';
       audioBtn.style.color = state.audio
+        ? (dark ? '#e8f2ff' : '#2b3340')
+        : (dark ? '#9fb0c8' : '#737c89');
+
+      var isSubtle = state.intensity === 'subtle';
+      intensityBtn.textContent = isSubtle ? '清淡' : '标准';
+      intensityBtn.setAttribute('title', isSubtle ? '当前清淡模式（专注阅读更柔和），点击切回标准氛围' : '当前标准氛围，点击切换为清淡模式');
+      intensityBtn.style.background = isSubtle
+        ? (dark ? 'rgba(130, 178, 255, 0.24)' : 'rgba(43, 51, 64, 0.12)')
+        : 'transparent';
+      intensityBtn.style.color = isSubtle
         ? (dark ? '#e8f2ff' : '#2b3340')
         : (dark ? '#9fb0c8' : '#737c89');
 
@@ -759,6 +789,7 @@
         if (next.enabled !== undefined) state.enabled = !!next.enabled;
         if (next.audio !== undefined) state.audio = !!next.audio;
         if (next.nightPreview !== undefined) state.nightPreview = !!next.nightPreview;
+        if (next.intensity !== undefined) state.intensity = next.intensity === 'subtle' ? 'subtle' : 'normal';
         if (next.theme !== undefined) state.theme = next.theme === 'dark' ? 'dark' : 'light';
         applyStyles();
       },

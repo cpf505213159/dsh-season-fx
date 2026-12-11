@@ -1,6 +1,6 @@
 {
   "name": "dsh-season-fx",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "四季日夜气象氛围插件（Season Atmosphere FX for DSH）：淡雅二次元动漫水彩风零依赖插件，完整日夜循环（太阳镜头光斑/黎明/白昼/黄昏/星月深夜）、体积云雾团、输入框打字/发送微交互与动态积雪微融、四季自然气象系统（春风/细雨/夏雷暴闪电/雨后彩虹/秋大风秋雾/冬暴风雪极光）与可选纯 Web Audio 合成雨风雷声。",
   "type": "module",
   "main": "lib/index.js",

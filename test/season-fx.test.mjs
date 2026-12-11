@@ -962,3 +962,64 @@ test('v8: Extended weather durations, storm darkening & cloud lightning click, f
   SFX.instance._render()
   SFX.unmount()
 })
+
+test('v9: Intensity toggle (subtle/normal), spring glass wind chime, summer weeping willows, autumn night sky lanterns, and winter snowman dress-up & waving', () => {
+  const env = createMockEnv({ width: 1440, height: 900, dpr: 2 })
+  installMockAudioContext(env.window)
+  const { document } = env
+
+  const comp = document.createElement('div')
+  comp.setAttribute('class', 'composer')
+  comp._rect = { left: 270, top: 752, right: 1170, bottom: 874, width: 900, height: 122 }
+  comp._computedStyle.borderRadius = '18px'
+  document.body.appendChild(comp)
+
+  env.runFile(join(LIB_DIR, 'art.js'))
+  env.runFile(join(LIB_DIR, 'dom.js'))
+  env.runFile(join(LIB_DIR, 'scenes.js'))
+  env.runFile(join(LIB_DIR, 'season-fx.js'))
+
+  const SFX = env.window.SeasonFX
+  SFX.mount({ season: 'winter', theme: 'light', timeOfDay: 'day', controls: true, persist: false })
+
+  // 1) ControlPill intensity toggle (normal <-> subtle)
+  assert.equal(SFX.getState().intensity, 'normal')
+  const intBtn = document.querySelector('[data-action="intensity"]')
+  assert.ok(intBtn, 'ControlPill must include intensity toggle button')
+  intBtn.click()
+  assert.equal(SFX.getState().intensity, 'subtle')
+  assert.equal(document.querySelector('.dsf-canvas').style.opacity, '0.56')
+  intBtn.click()
+  assert.equal(SFX.getState().intensity, 'normal')
+  assert.equal(document.querySelector('.dsf-canvas').style.opacity, '1')
+
+  // 2) Winter snowman hat dress-up (0 -> 1 -> 2 -> 0) & send waving
+  const sx = SFX.instance.scene.getDebugState().snowmanX
+  assert.equal(SFX.instance.scene.getDebugState().snowmanHatStyle, 0)
+  assert.equal(SFX.triggerClick(sx, 900 - 86), true, 'clicking snowman hat must cycle dress-up style')
+  assert.equal(SFX.instance.scene.getDebugState().snowmanHatStyle, 1)
+  SFX.triggerClick(sx, 900 - 86)
+  assert.equal(SFX.instance.scene.getDebugState().snowmanHatStyle, 2)
+  SFX.triggerClick(sx, 900 - 86)
+  assert.equal(SFX.instance.scene.getDebugState().snowmanHatStyle, 0)
+  SFX.triggerSend()
+  assert.equal(SFX.instance.scene.getDebugState().snowmanWaving, true, 'sending message must make snowman wave cheerfully')
+
+  // 3) Spring glass wind chime click
+  SFX.setSeason('spring')
+  const spDbg = SFX.instance.scene.getDebugState()
+  assert.equal(SFX.triggerClick(spDbg.chimeX, spDbg.chimeY + 10), true, 'clicking spring glass wind chime must ring it')
+  assert.ok(Math.abs(SFX.instance.scene.getDebugState().chimeVel) > 1)
+
+  // 4) Summer top-corner weeping willow click
+  SFX.setSeason('summer')
+  assert.equal(SFX.triggerClick(85, 70), true, 'clicking summer top-left weeping willow must shake dewdrops')
+
+  // 5) Autumn night sky lanterns spawn organically
+  SFX.setSeason('autumn')
+  SFX.setTimeOfDay('night')
+  for (let i = 0; i < 100; i++) env.stepFrame(50)
+  assert.ok(SFX.instance.scene.getDebugState().lanterns >= 1, 'autumn night must spawn floating sky lanterns')
+
+  SFX.unmount()
+})

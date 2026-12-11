@@ -52,6 +52,9 @@
     this.enabled = opts.enabled !== undefined
       ? !!opts.enabled
       : (saved.enabled !== undefined ? !!saved.enabled : true);
+    this.intensity = (opts.intensity === 'subtle' || opts.intensity === 'normal')
+      ? opts.intensity
+      : (saved.intensity === 'subtle' ? 'subtle' : 'normal');
     this.showControls = opts.controls !== false;
     this.pillPosition = opts.pillPosition || 'top-right';
     this.persist = persist;
@@ -159,6 +162,7 @@
     var cur = NS.dom.loadPrefs() || {};
     cur.season = this.season;
     cur.enabled = this.enabled;
+    cur.intensity = this.intensity;
     NS.dom.savePrefs(cur);
   };
 
@@ -193,7 +197,7 @@
     s.height = '100%';
     s.pointerEvents = 'none';
     s.zIndex = '9998';
-    s.opacity = this.enabled ? '1' : '0';
+    s.opacity = this.enabled ? (this.intensity === 'subtle' ? '0.56' : '1') : '0';
     s.transition = 'opacity 0.45s ease';
     global.document.body.appendChild(c);
 
@@ -245,12 +249,14 @@
         enabled: this.enabled,
         audio: this.audio ? this.audio.isEnabled() : false,
         nightPreview: !!(this.dayNight && this.dayNight.getMode() === 'fixed' && this.state.dayNight && this.state.dayNight.period === 'night'),
+        intensity: this.intensity,
         theme: this.state.theme,
         position: this.pillPosition,
         persist: this.persist,
         onSeason: function (nextSeason) { self.setSeason(nextSeason); },
         onToggle: function (nextEnabled) { self.setEnabled(nextEnabled); },
         onAudio: function (nextAudio) { self.setAudioEnabled(nextAudio); },
+        onIntensity: function (nextInt) { self.setIntensity(nextInt); },
         onTimeToggle: function (wantNight) { self.setTimeOfDay(wantNight ? 'night' : 'realtime'); }
       });
     }
@@ -816,7 +822,7 @@
       if (this.enabled) this.attach();
       return;
     }
-    this.canvas.style.opacity = this.enabled ? '1' : '0';
+    this.canvas.style.opacity = this.enabled ? (this.intensity === 'subtle' ? '0.56' : '1') : '0';
     if (this.enabled && (!global.document || !global.document.hidden)) {
       this._start();
       if (this.audio) this.audio.setPaused(false);
@@ -830,6 +836,16 @@
     var next = this.audio ? this.audio.setEnabled(!!b) : false;
     if (this.pill) this.pill.update({ audio: next });
     return next;
+  };
+
+  Engine.prototype.setIntensity = function (mode) {
+    this.intensity = mode === 'subtle' ? 'subtle' : 'normal';
+    this._save();
+    if (this.pill) this.pill.update({ intensity: this.intensity });
+    if (this.canvas && this.enabled) {
+      this.canvas.style.opacity = this.intensity === 'subtle' ? '0.56' : '1';
+    }
+    return this.intensity;
   };
 
   Engine.prototype.triggerTyping = function (xNorm) {
@@ -893,6 +909,7 @@
       theme: this.themeMode,
       resolvedTheme: this.state.theme,
       enabled: this.enabled,
+      intensity: this.intensity,
       audio: this.audio ? this.audio.isEnabled() : false,
       reducedMotion: this.state.reducedMotion,
       dayNight: dn ? { mode: this.dayNight ? this.dayNight.getMode() : 'realtime', phase: dn.phase, period: dn.period, nightness: dn.nightness } : null,
@@ -949,6 +966,7 @@
     setTheme: function (t) { if (inst) inst.setTheme(t); },
     setTimeOfDay: function (v) { if (inst) inst.setTimeOfDay(v); },
     setAudioEnabled: function (b) { return inst ? inst.setAudioEnabled(b) : false; },
+    setIntensity: function (m) { return inst ? inst.setIntensity(m) : 'normal'; },
     triggerTyping: function (xNorm) { if (inst) inst.triggerTyping(xNorm); },
     triggerSend: function () { if (inst) inst.triggerSend(); },
     triggerClick: function (x, y) { return inst ? inst.triggerClick(x, y) : false; },
