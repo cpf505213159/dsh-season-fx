@@ -37,6 +37,8 @@
         stormRain: 'rgba(98, 156, 206, 0.54)', lightning: '#eef4ff', lightningGlow: 'rgba(174, 204, 255, 0.58)',
         ripple: 'rgba(114, 182, 226, 0.44)', droplet: 'rgba(154, 210, 245, 0.72)',
         lotusA: '#72bf8c', lotusB: '#aee4b6', lotusVein: 'rgba(238, 255, 238, 0.62)', lotusInk: 'rgba(76, 142, 98, 0.34)',
+        branchOut: '#7d8a72', branchMain: '#a6b294', branchHi: 'rgba(244, 255, 224, 0.56)',
+        leafA: '#5cb874', leafB: '#9ee296', leafC: '#d6f7b0', leafInk: 'rgba(64, 132, 82, 0.32)',
         budA: '#f6a8c4', budB: '#ffeaf2',
         frogA: '#7cd186', frogB: '#bef0a6', frogBelly: '#faf7d4', frogInk: 'rgba(74, 140, 86, 0.42)', frogBlush: 'rgba(255, 154, 174, 0.55)',
         dragonBody: '#6abcc8', dragonWing: 'rgba(168, 228, 242, 0.50)', dragonWingInk: 'rgba(98, 172, 194, 0.38)',
@@ -57,8 +59,9 @@
       },
       winter: {
         tint: [216, 234, 254], glow: [194, 220, 252], blizzardMist: [204, 224, 248],
-        branchOut: '#8f9eb8', branchMain: '#b8c6dc', branchHi: 'rgba(255, 255, 255, 0.72)',
+        branchOut: '#6b758c', branchMain: '#8c97ae', branchHi: 'rgba(255, 255, 255, 0.68)',
         berryA: '#f29aa8', berryB: '#ffd4dc',
+        plumA: '#eb7d92', plumB: '#ffdbe4', plumCore: '#f8d278', plumInk: 'rgba(182, 86, 108, 0.36)',
         snowCore: '#88b8ee', snowMid: '#c4dffb', snowHighlight: '#ffffff',
         snowGlow: 'rgba(136, 184, 242, 0.34)', snowDust: 'rgba(156, 194, 240, 0.70)',
         frostStroke: 'rgba(128, 178, 236, 0.46)', frostFill: 'rgba(232, 244, 255, 0.70)',
@@ -90,6 +93,8 @@
         stormRain: 'rgba(166, 220, 255, 0.58)', lightning: '#f4f8ff', lightningGlow: 'rgba(196, 224, 255, 0.72)',
         ripple: 'rgba(176, 230, 255, 0.50)', droplet: 'rgba(196, 238, 255, 0.74)',
         lotusA: '#6cc48c', lotusB: '#aeeab8', lotusVein: 'rgba(228, 255, 234, 0.50)', lotusInk: 'rgba(176, 240, 198, 0.30)',
+        branchOut: '#566858', branchMain: '#7c9278', branchHi: 'rgba(218, 246, 206, 0.36)',
+        leafA: '#5ec47a', leafB: '#a6ea9c', leafC: '#dffcc0', leafInk: 'rgba(168, 238, 178, 0.28)',
         budA: '#ffb6d0', budB: '#fff2f7',
         frogA: '#82d88e', frogB: '#c2f4b0', frogBelly: '#fbf8dc', frogInk: 'rgba(192, 246, 198, 0.36)', frogBlush: 'rgba(255, 166, 186, 0.58)',
         dragonBody: '#86dce8', dragonWing: 'rgba(196, 244, 255, 0.48)', dragonWingInk: 'rgba(214, 248, 255, 0.46)',
@@ -110,8 +115,9 @@
       },
       winter: {
         tint: [164, 206, 255], glow: [138, 190, 255], blizzardMist: [176, 212, 252],
-        branchOut: '#6c7e9c', branchMain: '#98aecb', branchHi: 'rgba(232, 244, 255, 0.56)',
+        branchOut: '#5c6a84', branchMain: '#8496b2', branchHi: 'rgba(232, 244, 255, 0.54)',
         berryA: '#f7a6b4', berryB: '#ffe0e6',
+        plumA: '#f490a4', plumB: '#ffe6ee', plumCore: '#ffe08a', plumInk: 'rgba(255, 204, 218, 0.34)',
         snowCore: '#d2e8ff', snowMid: '#edf6ff', snowHighlight: '#ffffff',
         snowGlow: 'rgba(182, 222, 255, 0.58)', snowDust: 'rgba(230, 244, 255, 0.82)',
         frostStroke: 'rgba(194, 228, 255, 0.58)', frostFill: 'rgba(218, 238, 255, 0.28)',
@@ -780,6 +786,58 @@
     ctx.stroke(makePath('M 25 22 L 32 18 M 30 26 L 37 22 M 38 27 L 44 31 M 34 30 L 39 35 M 29 31 L 33 37'));
   }
 
+  function drawSummerLeaf(ctx, p, variant) {
+    var lf = makePath(variant === 1
+      ? 'M 4 15 C 10 5, 25 4, 35 15 C 25 26, 10 25, 4 15 Z'
+      : 'M 4 15 C 12 7, 26 7, 34 15 C 26 23, 12 23, 4 15 Z');
+    var g = ctx.createLinearGradient(4, 15, 35, 15);
+    g.addColorStop(0, p.leafA);
+    g.addColorStop(0.58, p.leafB);
+    g.addColorStop(1, p.leafC);
+    ctx.fillStyle = g; ctx.fill(lf);
+    ctx.strokeStyle = p.leafInk; ctx.lineWidth = 0.72; ctx.stroke(lf);
+    ctx.strokeStyle = 'rgba(246, 255, 232, 0.65)'; ctx.lineWidth = 0.8;
+    ctx.stroke(makePath('M 6 15 Q 19 14.5 32 15 M 14 15 L 19 10.5 M 16 15 L 21 19.5 M 22 15 L 26 11.5'));
+  }
+
+  function drawWinterPlum(ctx, p) {
+    // 东方唯美五瓣圆润红梅花（不同于樱花的缺口花瓣，更圆润雅致）
+    ctx.save();
+    ctx.translate(20, 20);
+    for (var i = 0; i < 5; i++) {
+      ctx.save();
+      ctx.rotate((i / 5) * TAU - Math.PI / 2);
+      var g = ctx.createRadialGradient(0, -4, 1, 0, -9, 9.5);
+      g.addColorStop(0, p.plumA);
+      g.addColorStop(0.55, p.plumB);
+      g.addColorStop(1, '#ffffff');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.ellipse(0, -8.5, 6.2, 7.2, 0, 0, TAU); ctx.fill();
+      ctx.strokeStyle = p.plumInk; ctx.lineWidth = 0.65; ctx.stroke();
+      ctx.restore();
+    }
+    // 暖金梅蕊
+    ctx.strokeStyle = p.plumCore; ctx.lineWidth = 0.8;
+    for (var s = 0; s < 7; s++) {
+      var a = (s / 7) * TAU;
+      var rx = Math.cos(a) * 5.2, ry = Math.sin(a) * 5.2;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(rx, ry); ctx.stroke();
+      ctx.fillStyle = '#fff6d4'; ctx.beginPath(); ctx.arc(rx, ry, 1.0, 0, TAU); ctx.fill();
+    }
+    ctx.fillStyle = p.plumA; ctx.beginPath(); ctx.arc(0, 0, 2.0, 0, TAU); ctx.fill();
+    ctx.restore();
+  }
+
+  function drawWinterPlumBud(ctx, p) {
+    var bud = makePath('M 10 3 C 14.5 6.5, 14.8 13, 10 15.5 C 5.2 13, 5.5 6.5, 10 3 Z');
+    var g = ctx.createLinearGradient(10, 3, 10, 15);
+    g.addColorStop(0, p.plumB); g.addColorStop(1, p.plumA);
+    ctx.fillStyle = g; ctx.fill(bud);
+    ctx.strokeStyle = p.plumInk; ctx.lineWidth = 0.65; ctx.stroke(bud);
+    ctx.fillStyle = '#6c5a66';
+    ctx.fill(makePath('M 6.8 14 C 8.5 16.5, 11.5 16.5, 13.2 14 L 10 17.8 Z'));
+  }
+
   function drawWinterBerry(ctx, p) {
     var pts = [[10, 12, 3.6], [16, 15, 3.2], [12, 18, 3.0]];
     for (var i = 0; i < pts.length; i++) {
@@ -826,6 +884,10 @@
     budSpring: { w: 20, h: 20, ax: 0.5, ay: 0.5, draw: function (ctx, P) { drawSpringBud(ctx, P.spring); } },
     clover: { w: 26, h: 26, ax: 0.5, ay: 0.5, draw: function (ctx, P) { drawClover(ctx, P.spring); } },
     cosmos: { w: 32, h: 32, ax: 0.5, ay: 0.5, draw: function (ctx, P) { drawCosmos(ctx, P.spring); } },
+    summerLeafA: { w: 38, h: 30, ax: 0.12, ay: 0.5, draw: function (ctx, P) { drawSummerLeaf(ctx, P.summer, 1); } },
+    summerLeafB: { w: 38, h: 30, ax: 0.12, ay: 0.5, draw: function (ctx, P) { drawSummerLeaf(ctx, P.summer, 2); } },
+    winterPlum: { w: 40, h: 40, ax: 0.5, ay: 0.5, draw: function (ctx, P) { drawWinterPlum(ctx, P.winter); } },
+    winterPlumBud: { w: 20, h: 20, ax: 0.5, ay: 0.5, draw: function (ctx, P) { drawWinterPlumBud(ctx, P.winter); } },
     winterBerry: { w: 24, h: 24, ax: 0.5, ay: 0.5, draw: function (ctx, P) { drawWinterBerry(ctx, P.winter); } }
   };
 

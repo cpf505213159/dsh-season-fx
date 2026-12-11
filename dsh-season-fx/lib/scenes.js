@@ -808,21 +808,21 @@
       ctx.beginPath(); ctx.moveTo(x, y - n.w * 0.16); ctx.quadraticCurveTo(cx, cy - n.w * 0.16, ex, ey - n.w * 0.12);
       ctx.strokeStyle = pal.branchHi; ctx.lineWidth = Math.max(0.75, n.w * 0.26); ctx.stroke();
 
-      // 冬枝专属：沿着枝干上方积起一层蓬松白雪，主枝下方垂挂透明小冰凌
-      if (snowCap) {
-        ctx.beginPath(); ctx.moveTo(x, y - n.w * 0.42); ctx.quadraticCurveTo(cx, cy - n.w * 0.48, ex, ey - n.w * 0.36);
-        ctx.strokeStyle = isDark ? 'rgba(224,240,255,0.78)' : 'rgba(255,255,255,0.92)';
-        ctx.lineWidth = Math.max(1.2, n.w * 0.52);
-        ctx.stroke();
-        if (n.depth <= 1) {
-          var icX = (x + cx) * 0.5, icY = (y + cy) * 0.5 + n.w * 0.4;
-          var icL = 8 + (n.depth === 0 ? 7 : 3);
-          ctx.fillStyle = isDark ? 'rgba(202,232,255,0.58)' : 'rgba(176,214,248,0.68)';
-          ctx.beginPath();
-          ctx.moveTo(icX - 2.2, icY);
-          ctx.lineTo(icX + 2.2, icY);
-          ctx.lineTo(icX, icY + icL);
-          ctx.closePath(); ctx.fill();
+      // 冬梅枝专属：在枝干转折与上沿自然搭起几团圆润蓬松的软雪团（告别生硬白条与尖刺）
+      if (snowCap && n.depth <= 2) {
+        var puffCnt = n.depth === 0 ? 2 : 1;
+        for (var pi = 0; pi < puffCnt; pi++) {
+          var pt = n.depth === 0 ? (0.38 + pi * 0.36) : 0.52;
+          var pu = 1 - pt;
+          var px = pu * pu * x + 2 * pu * pt * cx + pt * pt * ex;
+          var py = pu * pu * y + 2 * pu * pt * cy + pt * pt * ey - n.w * 0.42;
+          var pr = Math.max(3.6, n.w * 1.15);
+          var sgP = ctx.createRadialGradient(px - pr * 0.2, py - pr * 0.35, 0.8, px, py, pr * 1.35);
+          sgP.addColorStop(0, '#ffffff');
+          sgP.addColorStop(0.65, isDark ? 'rgba(222,238,255,0.88)' : 'rgba(244,250,255,0.95)');
+          sgP.addColorStop(1, 'rgba(186,214,246,0)');
+          ctx.fillStyle = sgP;
+          ctx.beginPath(); ctx.ellipse(px, py, pr * 1.35, pr * 0.68, ang * 0.35, 0, TAU); ctx.fill();
         }
       }
 
@@ -1755,145 +1755,72 @@
     var rainIntensity = 0;
     var stormIntensity = 0;
     var prevPhase = 'clear';
-    var rainDrops = [], ripples = [], splashes = [], fireflies = [], bokeh = [], motes = [], frogEmotes = [], willows = [], vaporPuffs = [], glassDrops = [], mistHalos = [];
+    var rainDrops = [], ripples = [], splashes = [], fireflies = [], bokeh = [], motes = [], frogEmotes = [], summerTrees = [], summerDrawList = [], vaporPuffs = [], glassDrops = [], mistHalos = [];
     var frog = null, dragonfly = null, koi = null, dragonflyTimer = 5, lastState = null, lateCareCooldown = 0;
     var lightning = null, lightningTimer = 2.6, sheetTimer = 1.8, flashAlpha = 0, lightningStrikes = 0;
 
-    function buildWillows(st) {
-      var s = st.layout.stage;
-      var comp = st.layout.composer;
-      var sideSpan = comp ? clamp(comp.left - s.left - 8, 130, 260) : clamp(s.width * 0.20, 130, 250);
-      willows = [];
-      for (var side = 0; side < 2; side++) {
-        var isLeft = side === 0;
-        var strands = [];
-        var cnt = 11;
-        for (var i = 0; i < cnt; i++) {
-          var frac = (i + 0.25) / cnt;
-          var back = i % 2 === 1;
-          var rx = isLeft ? (s.left + frac * sideSpan) : (s.right - frac * sideSpan);
-          var ry = s.top - 4 + Math.sin(frac * Math.PI * 0.7) * 24 + (back ? -4 : 3);
-          var len = rand(76, 178) * (1 - frac * 0.36) * (back ? 0.85 : 1.0);
-          var leaves = [];
-          var lCnt = Math.max(5, Math.round(len / 15));
-          for (var k = 1; k <= lCnt; k++) {
-            leaves.push({ t: k / (lCnt + 0.35), dir: k % 2 === 0 ? 1 : -1, sz: rand(6.8, 11.2) * (back ? 0.86 : 1.0), ph: rand(0, TAU) });
-          }
-          strands.push({ rx: rx, ry: ry, len: len, ph: rand(0, TAU), back: back, leaves: leaves });
-        }
-        // 顶部枝桠间点缀淡雅夏日紫阳花/绣球花簇（淡天蓝 + 薰衣草紫 + 浅粉）
-        var hydras = [
-          { x: isLeft ? s.left + 44 : s.right - 44, y: s.top + 30, r: 19, colA: '#a6d8ff', colB: '#d8efff', colC: '#c6c0ff' },
-          { x: isLeft ? s.left + 96 : s.right - 96, y: s.top + 18, r: 15, colA: '#cbbcff', colB: '#ece6ff', colC: '#f6c8e4' }
-        ];
-        willows.push({ isLeft: isLeft, span: sideSpan, strands: strands, hydras: hydras });
-      }
+    function summerItemFactory(t, depth, tip) {
+      return {
+        t: t,
+        side: Math.random() < 0.5 ? -1 : 1,
+        off: rand(0.35, 1.15),
+        kind: Math.random() < 0.58 ? 'summerLeafA' : 'summerLeafB',
+        sc: tip ? rand(0.68, 0.96) : rand(0.62, 0.94),
+        ph: rand(0, TAU),
+        sp: rand(1.3, 2.3),
+        vine: tip && Math.random() < 0.32 ? { len: rand(44, 78), ph: rand(0, TAU), cnt: 4 } : null
+      };
     }
 
-    function drawHydrangeaCluster(ctx, x, y, r, colA, colB, colC, isDark) {
-      ctx.save();
-      ctx.translate(x, y);
-      var g = ctx.createRadialGradient(-3, -3, 2, 0, 0, r * 1.15);
-      g.addColorStop(0, colB); g.addColorStop(0.65, colA); g.addColorStop(1, 'rgba(140,180,220,0)');
-      ctx.fillStyle = g;
-      ctx.beginPath(); ctx.arc(0, 0, r * 1.15, 0, TAU); ctx.fill();
-      var pts = [[-7, -5, 0], [5, -6, 1], [-1, 2, 2], [8, 3, 0], [-8, 5, 1], [1, -8, 2], [2, 8, 1]];
-      for (var i = 0; i < pts.length; i++) {
-        var px = pts[i][0] * (r / 18), py = pts[i][1] * (r / 18);
-        var flCol = pts[i][2] === 0 ? colA : pts[i][2] === 1 ? colB : colC;
-        ctx.fillStyle = flCol;
-        ctx.globalAlpha = isDark ? 0.85 : 0.90;
-        for (var p = 0; p < 4; p++) {
-          var a = p * (Math.PI * 0.5) + i * 0.4;
-          ctx.beginPath(); ctx.ellipse(px + Math.cos(a) * 3.1, py + Math.sin(a) * 3.1, 3.0, 2.2, a, 0, TAU); ctx.fill();
-        }
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath(); ctx.arc(px, py, 1.0, 0, TAU); ctx.fill();
-      }
-      ctx.restore();
+    function buildWillows(st) {
+      var s = st.layout.stage;
+      var L = marginForBranches(st) * 0.96;
+      summerTrees = [
+        buildSkeletalTree(s.left - 8, s.top - 10, 1, L, 6.6, 3, summerItemFactory),
+        buildSkeletalTree(s.right + 8, s.top - 8, -1, L * 0.88, 6.0, 3, summerItemFactory)
+      ];
     }
 
     function drawWillows(ctx, st, pal, isDark) {
-      if (!willows.length) return;
+      if (!summerTrees.length) return;
       var s = st.layout.stage;
       var rm = st.reducedMotion;
-      drawCanopyWash(ctx, st, isDark, '156,226,174', '186,238,218', 0.95);
-      ctx.save();
-      ctx.lineCap = 'round';
-      for (var wIdx = 0; wIdx < willows.length; wIdx++) {
-        var w = willows[wIdx];
-        var x0 = w.isLeft ? (s.left - 12) : (s.right + 12);
-        var x1 = w.isLeft ? (s.left + w.span * 0.96) : (s.right - w.span * 0.96);
-        var xm = (x0 + x1) * 0.5;
-        // 顶部柔和双层主柳枝与分叉细枝
-        ctx.strokeStyle = isDark ? 'rgba(72, 102, 82, 0.82)' : 'rgba(96, 128, 88, 0.78)';
-        ctx.lineWidth = 6.2;
-        ctx.beginPath(); ctx.moveTo(x0, s.top - 2); ctx.quadraticCurveTo(xm, s.top + 26, x1, s.top + 14); ctx.stroke();
-        ctx.strokeStyle = isDark ? 'rgba(154, 212, 162, 0.48)' : 'rgba(196, 238, 176, 0.65)';
-        ctx.lineWidth = 2.0;
-        ctx.beginPath(); ctx.moveTo(x0, s.top - 4); ctx.quadraticCurveTo(xm, s.top + 23, x1, s.top + 11); ctx.stroke();
-        // 分叉副枝
-        var fX = lerp(x0, x1, 0.42), fY = s.top + 12;
-        ctx.strokeStyle = isDark ? 'rgba(84, 118, 92, 0.75)' : 'rgba(108, 144, 98, 0.72)';
-        ctx.lineWidth = 3.2;
-        ctx.beginPath(); ctx.moveTo(fX, fY); ctx.quadraticCurveTo(lerp(fX, x1, 0.5), fY + 26, lerp(fX, x1, 0.86), fY + 34); ctx.stroke();
-
-        // 远近双层垂坠柳丝与尖细柳叶
-        for (var pass = 0; pass < 2; pass++) {
-          var wantBack = pass === 0;
-          for (var si = 0; si < w.strands.length; si++) {
-            var st2 = w.strands[si];
-            if (st2.back !== wantBack) continue;
-            var wx = rm ? 10 : wind.at(st2.rx, st2.ry + st2.len * 0.5, st.time, s.width)[0];
-            var swayX = rm ? 0 : (wx * (wantBack ? 0.28 : 0.42) + stormIntensity * 58 + Math.sin(st.time * 1.45 + st2.ph) * 11);
-            var cx = st2.rx + swayX * 0.42;
-            var cy = st2.ry + st2.len * 0.52;
-            var ex = st2.rx + swayX;
-            var ey = st2.ry + st2.len;
-            ctx.strokeStyle = wantBack
-              ? (isDark ? 'rgba(104, 172, 128, 0.38)' : 'rgba(136, 198, 144, 0.42)')
-              : (isDark ? 'rgba(134, 212, 152, 0.66)' : 'rgba(116, 186, 124, 0.68)');
-            ctx.lineWidth = wantBack ? 0.95 : 1.3;
-            ctx.beginPath(); ctx.moveTo(st2.rx, st2.ry); ctx.quadraticCurveTo(cx, cy, ex, ey); ctx.stroke();
-
-            for (var li = 0; li < st2.leaves.length; li++) {
-              var lf = st2.leaves[li];
-              var u = 1 - lf.t;
-              var lx = u * u * st2.rx + 2 * u * lf.t * cx + lf.t * lf.t * ex;
-              var ly = u * u * st2.ry + 2 * u * lf.t * cy + lf.t * lf.t * ey;
-              var tx = 2 * u * (cx - st2.rx) + 2 * lf.t * (ex - cx);
-              var ty = 2 * u * (cy - st2.ry) + 2 * lf.t * (ey - cy);
-              var baseAng = Math.atan2(ty, tx);
-              var flutter = rm ? 0 : Math.sin(st.time * 2.6 + lf.ph) * 0.14;
-              ctx.save();
-              ctx.translate(lx, ly);
-              ctx.rotate(baseAng + lf.dir * 0.44 + flutter);
-              ctx.fillStyle = wantBack
-                ? (isDark ? 'rgba(110, 188, 138, 0.48)' : 'rgba(148, 212, 156, 0.52)')
-                : (isDark
-                  ? (li % 2 === 0 ? 'rgba(138, 222, 156, 0.80)' : 'rgba(186, 242, 172, 0.74)')
-                  : (li % 2 === 0 ? 'rgba(116, 198, 126, 0.84)' : 'rgba(172, 232, 146, 0.78)'));
-              // 优雅尖细弯弧柳叶
-              ctx.beginPath();
-              ctx.moveTo(0, 0);
-              ctx.quadraticCurveTo(lf.sz * 0.55, -lf.sz * 0.30, lf.sz * 1.15, 0);
-              ctx.quadraticCurveTo(lf.sz * 0.55, lf.sz * 0.30, 0, 0);
-              ctx.fill();
-              ctx.restore();
-            }
-            if (!wantBack && rainIntensity > 0.2 && si % 2 === 0) {
-              ctx.fillStyle = pal.droplet;
-              ctx.beginPath(); ctx.arc(ex, ey + 2, 2.0, 0, TAU); ctx.fill();
-            }
+      drawCanopyWash(ctx, st, isDark, '152,226,168', '192,242,196', 0.92);
+      renderSkeletalTrees(ctx, summerTrees, wind, st, pal, isDark, summerDrawList);
+      var lfA = st.bank.get('summerLeafA'), lfB = st.bank.get('summerLeafB');
+      var vineCount = 0;
+      for (var di = 0; di < summerDrawList.length; di++) {
+        var d = summerDrawList[di], it = d.it;
+        var gust = (d.wx - wind.state.base) * 0.0045;
+        var fl = rm ? 0 : (Math.sin(st.time * it.sp + it.ph) * 0.16 + gust * (1 + Math.sin(st.time * 7 + it.ph) * 0.4));
+        var squ = 0.78 + 0.22 * Math.cos(st.time * it.sp * 1.1 + it.ph);
+        var sp = it.kind === 'summerLeafA' ? lfA : lfB;
+        drawSprite(ctx, sp, d.x, d.y, it.sc, it.sc * squ * it.side, d.ang + it.side * it.off + fl, 0.90);
+        // 枝梢顺势垂下 2~3 缕轻盈自然小绿藤
+        if (it.vine && vineCount < 5) {
+          vineCount++;
+          var vn = it.vine;
+          var swayX = rm ? 0 : (d.wx * 0.28 + stormIntensity * 42 + Math.sin(st.time * 1.6 + vn.ph) * 9);
+          var vx1 = d.x + swayX * 0.45, vy1 = d.y + vn.len * 0.52;
+          var vx2 = d.x + swayX, vy2 = d.y + vn.len;
+          ctx.save();
+          ctx.strokeStyle = isDark ? 'rgba(138, 214, 152, 0.62)' : 'rgba(116, 186, 122, 0.64)';
+          ctx.lineWidth = 1.15; ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.moveTo(d.x, d.y); ctx.quadraticCurveTo(vx1, vy1, vx2, vy2); ctx.stroke();
+          for (var vl = 1; vl <= vn.cnt; vl++) {
+            var vt = vl / (vn.cnt + 0.3), vu = 1 - vt;
+            var lx = vu * vu * d.x + 2 * vu * vt * vx1 + vt * vt * vx2;
+            var ly = vu * vu * d.y + 2 * vu * vt * vy1 + vt * vt * vy2;
+            var vDir = vl % 2 === 0 ? 1 : -1;
+            drawSprite(ctx, vl % 2 === 0 ? lfA : lfB, lx, ly, 0.34, 0.34 * vDir, Math.PI * 0.5 + vDir * 0.55 + fl * 0.6, 0.86);
           }
-        }
-        // 顶角紫阳花簇
-        for (var hi = 0; hi < w.hydras.length; hi++) {
-          var hy = w.hydras[hi];
-          drawHydrangeaCluster(ctx, hy.x, hy.y, hy.r, hy.colA, hy.colB, hy.colC, isDark);
+          if (rainIntensity > 0.2) {
+            ctx.fillStyle = pal.droplet;
+            ctx.beginPath(); ctx.arc(vx2, vy2 + 2, 1.9, 0, TAU); ctx.fill();
+          }
+          ctx.restore();
         }
       }
-      ctx.restore();
     }
 
     function spawnDrop(s, seeded) {
@@ -3834,16 +3761,17 @@
 
     function winterItemFactory(t, depth, tip) {
       var r = Math.random();
-      var kind = tip ? (r < 0.65 ? 'berry' : 'pine') : (r < 0.45 ? 'pine' : r < 0.78 ? 'crystal' : 'berry');
-      return { t: t, side: Math.random() < 0.5 ? -1 : 1, off: rand(0.4, 1.15), kind: kind, sc: rand(0.55, 0.88), ph: rand(0, TAU) };
+      // 踏雪红梅：疏落有致，花朵与花苞交替点缀在冷墨梅枝间
+      var kind = tip ? (r < 0.68 ? 'plum' : 'bud') : (r < 0.34 ? 'plum' : r < 0.72 ? 'bud' : 'none');
+      return { t: t, side: Math.random() < 0.5 ? -1 : 1, off: rand(0.35, 1.1), kind: kind, sc: kind === 'plum' ? rand(0.62, 0.92) : rand(0.70, 1.0), ph: rand(0, TAU), sp: rand(1.2, 2.1) };
     }
 
     function buildScenery(st) {
       var s = st.layout.stage;
       var L = marginForBranches(st) * 0.92;
       trees = [
-        buildSkeletalTree(s.left - 8, s.top - 8, 1, L, 6.2, 3, winterItemFactory),
-        buildSkeletalTree(s.right + 8, s.top - 8, -1, L * 0.88, 5.6, 3, winterItemFactory)
+        buildSkeletalTree(s.left - 8, s.top - 8, 1, L, 6.0, 3, winterItemFactory),
+        buildSkeletalTree(s.right + 8, s.top - 8, -1, L * 0.86, 5.4, 3, winterItemFactory)
       ];
       snowmanX = resolveCornerAnchor(st.layout, true, 82).x;
     }
@@ -4346,32 +4274,20 @@
       drawSprite(ctx, frostSp, s.left, s.top, 0.96, 0.96, 0, isDark ? 0.68 : 0.68);
       drawSprite(ctx, frostSp, s.right, s.top, -0.96, 0.96, 0, isDark ? 0.68 : 0.68);
 
-      drawCanopyWash(ctx, st, isDark, '182,216,255', '214,234,255', 0.9);
+      // 踏雪红梅枝（冷墨梅枝 + 枝节圆润蓬松雪团 + 疏落淡朱红梅花与花苞）
+      drawCanopyWash(ctx, st, isDark, '210,228,252', '252,218,228', 0.82);
       renderSkeletalTrees(ctx, trees, wind, st, pal, isDark, drawList, { snowCap: true });
-      var berrySp = st.bank.get('winterBerry'), c3 = st.bank.get('snowCrystal3');
+      var plumSp = st.bank.get('winterPlum'), pBudSp = st.bank.get('winterPlumBud');
       for (var di = 0; di < drawList.length; di++) {
         var d = drawList[di], it = d.it;
-        if (it.kind === 'berry') {
-          drawSprite(ctx, berrySp, d.x, d.y + 4, it.sc * 1.08, it.sc * 1.08, 0, 0.94);
-        } else if (it.kind === 'pine') {
-          // 霜雪松针扇簇（淡青灰松针 + 枝尖霜白）
-          ctx.save();
-          ctx.translate(d.x, d.y);
-          ctx.rotate(d.ang + it.side * 0.65);
-          ctx.lineCap = 'round';
-          for (var pn = -2; pn <= 2; pn++) {
-            var pa = pn * 0.24;
-            var pl = (10 + (2 - Math.abs(pn)) * 2.2) * it.sc;
-            ctx.strokeStyle = isDark ? 'rgba(136,184,196,0.72)' : 'rgba(104,152,162,0.68)';
-            ctx.lineWidth = 1.45;
-            ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(pa) * pl, Math.sin(pa) * pl); ctx.stroke();
-            ctx.strokeStyle = isDark ? 'rgba(232,246,255,0.65)' : 'rgba(255,255,255,0.85)';
-            ctx.lineWidth = 0.85;
-            ctx.beginPath(); ctx.moveTo(Math.cos(pa) * pl * 0.55, Math.sin(pa) * pl * 0.55); ctx.lineTo(Math.cos(pa) * pl, Math.sin(pa) * pl); ctx.stroke();
-          }
-          ctx.restore();
+        if (it.kind === 'none') continue;
+        var flW = st.reducedMotion ? 0 : Math.sin(st.time * it.sp + it.ph) * 0.10;
+        if (it.kind === 'bud') {
+          var baW = d.ang + it.side * it.off;
+          drawSprite(ctx, pBudSp, d.x + Math.cos(baW) * 5, d.y + Math.sin(baW) * 5, it.sc, it.sc, baW + Math.PI / 2 + flW, 0.94);
         } else {
-          drawSprite(ctx, c3, d.x, d.y, it.sc * 0.6, it.sc * 0.6, st.time * 0.2 + it.ph, 0.72);
+          var faW = d.ang + it.side * 1.25;
+          drawSprite(ctx, plumSp, d.x + Math.cos(faW) * 5 * it.sc, d.y + Math.sin(faW) * 5 * it.sc, it.sc, it.sc, it.ph + flW, 0.96);
         }
       }
 
