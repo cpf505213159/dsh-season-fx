@@ -2851,11 +2851,12 @@
     var weather = NS.art.createWeatherSystem('winter');
     var sky = createSkySystem();
     var trees = [], crystals = [], dust = [], bokeh = [], stars = [], shakePuffs = [], ribbons = [], snowPile = [], breathPuffs = [], emoteBubbles = [];
-    var drawList = [], scarfNodes = [];
+    var drawList = [], scarfNodes = [], scarfShortNodes = [];
     var frostLevel = 0.55, blizzardIntensity = 0, prevPhase = 'snow';
     var shakeTimer = 7, shakeAmt = 0, happyTimer = 0, wakeTimer = 0, sleepZTimer = 1.2, snowmanSleeping = false;
     var blinkTimer = 3.5, blinkAmt = 0, breathTimer = 2.6, snowmanX = 0, lastState = null;
     var clickStreak = 0, lastClickTime = -10, spinTimer = 0, huddleAmt = 0;
+    var prevKnotX = 0, prevKnotY = 0, hasPrevKnot = false;
 
     function winterItemFactory(t, depth, tip) {
       return { t: t, side: Math.random() < 0.5 ? -1 : 1, off: rand(0.4, 1.1), kind: tip ? 'berry' : 'crystal', sc: rand(0.45, 0.75), ph: rand(0, TAU) };
@@ -2871,11 +2872,41 @@
       snowmanX = resolveCornerAnchor(st.layout, true, 82).x;
     }
 
+    function computeSnowmanPose(st) {
+      var s = st.layout.stage;
+      var spinP = spinTimer > 0 ? clamp(1 - spinTimer / 1.15, 0, 1) : 0;
+      var hopY = spinTimer > 0 ? -Math.sin(spinP * Math.PI) * 18 : 0;
+      var spinSx = spinTimer > 0 ? (0.35 + 0.65 * Math.abs(Math.cos(spinP * TAU))) : 1;
+      var happyBounce = (happyTimer > 0.05 && !st.reducedMotion) ? Math.sin(happyTimer * 8.5) * 0.035 * clamp(happyTimer, 0, 1) : 0;
+      var huddleShiver = huddleAmt > 0.05 && !st.reducedMotion ? Math.sin(st.time * 28) * 0.022 * huddleAmt : 0;
+      var baseSway = snowmanSleeping
+        ? (0.075 + Math.sin(st.time * 0.85) * 0.014)
+        : (huddleAmt * 0.08 + huddleShiver + Math.sin(st.time * 1.2) * 0.025 + Math.sin(st.time * 36) * 0.09 * shakeAmt);
+      var sway = st.reducedMotion ? (snowmanSleeping ? 0.07 : 0) : baseSway;
+      var sc = 0.94;
+      var scX = sc * (1 + huddleAmt * 0.035 - happyBounce) * spinSx;
+      var scY = sc * (1 - huddleAmt * 0.065 + happyBounce);
+      // 精灵锚点在 (48, 116.56)，围巾结在 (55.5, 73.4) -> 局部坐标 (+7.5, -43.2)
+      var lx = 7.5 * scX, ly = -43.2 * scY;
+      var cA = Math.cos(sway), sA = Math.sin(sway);
+      var baseY = s.bottom - 2 + hopY;
+      return {
+        spinP: spinP, hopY: hopY, sway: sway, scX: scX, scY: scY,
+        knotX: snowmanX + lx * cA - ly * sA,
+        knotY: baseY + lx * sA + ly * cA
+      };
+    }
+
     function initScarf(ax, ay) {
       scarfNodes = [];
-      for (var i = 0; i < 6; i++) {
-        scarfNodes.push({ x: ax + i * 7.5, y: ay + i * 3.0, px: ax + i * 7.5, py: ay + i * 3.0 });
+      scarfShortNodes = [];
+      for (var i = 0; i < 7; i++) {
+        scarfNodes.push({ x: ax + i * 3.8, y: ay + i * 5.2, px: ax + i * 3.8, py: ay + i * 5.2 });
       }
+      for (var j = 0; j < 4; j++) {
+        scarfShortNodes.push({ x: ax - j * 1.2, y: ay + j * 5.6, px: ax - j * 1.2, py: ay + j * 5.6 });
+      }
+      prevKnotX = ax; prevKnotY = ay; hasPrevKnot = true;
     }
 
     function spawnCrystal(s, seeded) {
@@ -2936,7 +2967,8 @@
       for (var sp0 = 0; sp0 < 22; sp0++) {
         snowPile.push({ tNorm: rand(0.03, 0.97), r: rand(3.2, 6.2), life: rand(0.7, 1.0) });
       }
-      initScarf(snowmanX + 9, s.bottom - 48);
+      var initPose = computeSnowmanPose(st);
+      initScarf(initPose.knotX, initPose.knotY);
     }
 
     function triggerEvent(name) {
@@ -2969,35 +3001,56 @@
       }
     }
 
-    function updateScarf(dt, st, ax, ay) {
-      if (!scarfNodes.length) initScarf(ax, ay);
-      var s = st.layout.stage;
-      var wv = st.reducedMotion ? [14, 0] : wind.at(ax, ay, st.time, s.width);
-      scarfNodes[0].x = ax; scarfNodes[0].y = ay;
-      var segLen = 7.4;
-      // 帧率无关 Verlet 阻尼与加速度（60Hz / 120Hz 表现一致）
+    function stepScarfChain(nodes, segLen, dt, st, ax, ay, wv, inertiaX, inertiaY, whipX, phaseOff, windScale) {
       var step = Math.min(dt, 0.033);
-      var damp = Math.pow(0.88, step * 60);
-      var accScale = step * step * 16;
-      for (var i = 1; i < scarfNodes.length; i++) {
-        var nd = scarfNodes[i];
+      var damp = Math.pow(0.90, step * 60);
+      var accScale = step * step * 18;
+      var windX = wv[0] * (1.25 * windScale) + blizzardIntensity * (155 * windScale);
+      var liftY = -blizzardIntensity * (42 * windScale) - Math.min(34, Math.abs(wv[0]) * 0.25);
+      for (var i = 1; i < nodes.length; i++) {
+        var nd = nodes[i];
         var vx = (nd.x - nd.px) * damp;
         var vy = (nd.y - nd.py) * damp;
         nd.px = nd.x; nd.py = nd.y;
-        var wave = Math.sin(st.time * (3.5 + blizzardIntensity * 9) - i * 0.8) * (42 + blizzardIntensity * 120);
-        nd.x += vx + (Math.max(24, wv[0] * 1.45) + 45) * accScale;
-        nd.y += vy + (55 + wave * 0.35 - blizzardIntensity * 38) * accScale;
+        var frac = i / (nodes.length - 1);
+        var freq = 3.2 + blizzardIntensity * 8.5 + shakeAmt * 7.0;
+        var waveAmp = (22 + blizzardIntensity * 95 + shakeAmt * 85) * frac;
+        var wave = Math.sin(st.time * freq - i * 0.85 + phaseOff) * waveAmp;
+        var fx = windX + whipX * frac + wave * 0.35 + inertiaX * (0.55 + 0.45 * frac);
+        var fy = 138 + liftY + wave * 0.55 + inertiaY * (0.55 + 0.45 * frac);
+        nd.x += vx + fx * accScale;
+        nd.y += vy + fy * accScale;
       }
-      for (var iter = 0; iter < 4; iter++) {
-        scarfNodes[0].x = ax; scarfNodes[0].y = ay;
-        for (var j = 1; j < scarfNodes.length; j++) {
-          var a = scarfNodes[j - 1], b = scarfNodes[j];
+      for (var iter = 0; iter < 5; iter++) {
+        nodes[0].x = ax; nodes[0].y = ay;
+        for (var j = 1; j < nodes.length; j++) {
+          var a = nodes[j - 1], b = nodes[j];
           var dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.001;
           var diff = (d - segLen) / d;
           if (j === 1) { b.x -= dx * diff; b.y -= dy * diff; }
-          else { a.x += dx * diff * 0.4; a.y += dy * diff * 0.4; b.x -= dx * diff * 0.6; b.y -= dy * diff * 0.6; }
+          else { a.x += dx * diff * 0.38; a.y += dy * diff * 0.38; b.x -= dx * diff * 0.62; b.y -= dy * diff * 0.62; }
         }
       }
+    }
+
+    function updateScarf(dt, st, pose) {
+      var ax = pose.knotX, ay = pose.knotY;
+      if (!scarfNodes.length || !scarfShortNodes.length) initScarf(ax, ay);
+      var s = st.layout.stage;
+      var wv = st.reducedMotion ? [10, 0] : wind.at(ax, ay, st.time, s.width);
+      // 真实联动雪人动作惯性（跳起/抖雪/转圈/点头时围巾自然甩动滞后）
+      var invDt = 1 / Math.max(0.008, dt);
+      var kdx = hasPrevKnot ? (ax - prevKnotX) : 0;
+      var kdy = hasPrevKnot ? (ay - prevKnotY) : 0;
+      prevKnotX = ax; prevKnotY = ay; hasPrevKnot = true;
+      var inertiaX = st.reducedMotion ? 0 : clamp(-kdx * invDt * 2.2, -320, 320);
+      var inertiaY = st.reducedMotion ? 0 : clamp(-kdy * invDt * 2.4, -320, 320);
+      var spinWhip = spinTimer > 0 ? Math.cos(pose.spinP * TAU) * 300 : 0;
+      var shakeWhip = shakeAmt > 0.02 ? Math.sin(st.time * 34) * shakeAmt * 260 : 0;
+      var whipX = st.reducedMotion ? 0 : (spinWhip + shakeWhip);
+
+      stepScarfChain(scarfNodes, 6.2, dt, st, ax, ay, wv, inertiaX, inertiaY, whipX, 0, 1.0);
+      stepScarfChain(scarfShortNodes, 5.6, dt, st, ax - 1.5, ay + 1.5, wv, inertiaX * 0.8, inertiaY * 0.9, whipX * 0.65 - 24, 1.4, 0.52);
     }
 
     function update(dt, st) {
@@ -3148,9 +3201,7 @@
         if (pf.life <= 0) shakePuffs.splice(q, 1);
       }
 
-      var spinP = spinTimer > 0 ? clamp(1 - spinTimer / 1.15, 0, 1) : 0;
-      var jumpOffset = spinTimer > 0 ? Math.sin(spinP * Math.PI) * 18 : 0;
-      updateScarf(dt, st, snowmanX + 10 * 0.92, s.bottom - 2 - (47 - huddleAmt * 4) * 0.92 - jumpOffset);
+      updateScarf(dt, st, computeSnowmanPose(st));
     }
 
     function drawComposerSnowRim(ctx, st, pal) {
@@ -3211,26 +3262,59 @@
       ctx.restore();
     }
 
-    function drawRopeScarf(ctx, pal) {
-      if (scarfNodes.length < 2) return;
-      ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-      ctx.beginPath(); ctx.moveTo(scarfNodes[0].x, scarfNodes[0].y);
-      for (var i = 1; i < scarfNodes.length; i++) ctx.lineTo(scarfNodes[i].x, scarfNodes[i].y);
-      ctx.strokeStyle = pal.scarfB; ctx.lineWidth = 9.2; ctx.stroke();
-      ctx.strokeStyle = pal.scarfA; ctx.lineWidth = 6.8; ctx.stroke();
-
-      // 奶油白条纹与末尾流苏
-      var tail = scarfNodes[scarfNodes.length - 1], prev = scarfNodes[scarfNodes.length - 2];
+    function drawScarfRibbon(ctx, nodes, pal, wBase, wTip, dimAlpha) {
+      if (!nodes || nodes.length < 2) return;
+      ctx.save();
+      if (dimAlpha !== undefined) ctx.globalAlpha *= dimAlpha;
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      // 逐段柔和渐变宽度的顺滑二次贝塞尔飘带（告别生硬等宽折线）
+      for (var i = 0; i < nodes.length - 1; i++) {
+        var p0 = nodes[i], p1 = nodes[i + 1];
+        var mx = i === 0 ? p0.x : (nodes[i - 1].x + p0.x) * 0.5;
+        var my = i === 0 ? p0.y : (nodes[i - 1].y + p0.y) * 0.5;
+        var ex = i === nodes.length - 2 ? p1.x : (p0.x + p1.x) * 0.5;
+        var ey = i === nodes.length - 2 ? p1.y : (p0.y + p1.y) * 0.5;
+        var w = lerp(wBase, wTip, (i + 0.5) / (nodes.length - 1));
+        ctx.beginPath(); ctx.moveTo(mx, my); ctx.quadraticCurveTo(p0.x, p0.y, ex, ey);
+        ctx.strokeStyle = pal.scarfB; ctx.lineWidth = w + 2.2; ctx.stroke();
+        ctx.strokeStyle = pal.scarfA; ctx.lineWidth = w; ctx.stroke();
+      }
+      // 奶油白双针织条纹 + 末端柔软流苏
+      var tail = nodes[nodes.length - 1], prev = nodes[nodes.length - 2];
       var ang = Math.atan2(tail.y - prev.y, tail.x - prev.x);
       var nx = -Math.sin(ang), ny = Math.cos(ang);
-      ctx.strokeStyle = pal.scarfStripe; ctx.lineWidth = 1.5;
+      var halfW = wTip * 0.48;
+      ctx.strokeStyle = pal.scarfStripe; ctx.lineWidth = 1.35;
       ctx.beginPath();
-      ctx.moveTo(prev.x - nx * 3.4, prev.y - ny * 3.4); ctx.lineTo(prev.x + nx * 3.4, prev.y + ny * 3.4);
+      var sx1 = lerp(prev.x, tail.x, 0.25), sy1 = lerp(prev.y, tail.y, 0.25);
+      var sx2 = lerp(prev.x, tail.x, 0.62), sy2 = lerp(prev.y, tail.y, 0.62);
+      ctx.moveTo(sx1 - nx * halfW, sy1 - ny * halfW); ctx.lineTo(sx1 + nx * halfW, sy1 + ny * halfW);
+      ctx.moveTo(sx2 - nx * halfW, sy2 - ny * halfW); ctx.lineTo(sx2 + nx * halfW, sy2 + ny * halfW);
       for (var f = -1; f <= 1; f++) {
-        ctx.moveTo(tail.x + nx * f * 2.6, tail.y + ny * f * 2.6);
-        ctx.lineTo(tail.x + Math.cos(ang) * 6.5 + nx * f * 3.0, tail.y + Math.sin(ang) * 6.5 + ny * f * 3.0);
+        var bx = tail.x + nx * f * (halfW * 0.72), by = tail.y + ny * f * (halfW * 0.72);
+        var fa = ang + f * 0.14;
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx + Math.cos(fa) * 5.8, by + Math.sin(fa) * 5.8);
       }
       ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawRopeScarf(ctx, pal, pose) {
+      if (scarfNodes.length < 2) return;
+      // 先画里层较短垂坠围巾尾，再画外层随风/动作飘扬主围巾尾，最后盖上圆润围巾结严丝合缝贴合脖颈
+      drawScarfRibbon(ctx, scarfShortNodes, pal, 5.2, 6.8, 0.88);
+      drawScarfRibbon(ctx, scarfNodes, pal, 5.8, 8.2, 1.0);
+      ctx.save();
+      var kx = pose.knotX, ky = pose.knotY;
+      ctx.translate(kx, ky);
+      ctx.rotate(pose.sway);
+      ctx.fillStyle = pal.scarfB;
+      ctx.beginPath(); ctx.ellipse(0, 0, 5.8, 4.6, 0.15, 0, TAU); ctx.fill();
+      ctx.fillStyle = pal.scarfA;
+      ctx.beginPath(); ctx.ellipse(-0.5, -0.5, 4.7, 3.6, 0.15, 0, TAU); ctx.fill();
+      ctx.fillStyle = 'rgba(255,235,235,0.36)';
+      ctx.beginPath(); ctx.ellipse(-1.4, -1.6, 2.0, 1.1, -0.2, 0, TAU); ctx.fill();
       ctx.restore();
     }
 
@@ -3274,20 +3358,10 @@
 
       drawComposerSnowRim(ctx, st, pal);
 
-      // 灵动动漫小雪人（夜晚歪头熟睡飘 zZ、暴风雪缩身帽顶落雪眯眼 > <、连击开心蹦跳转圈 + 绳索物理红围巾）
+      // 灵动动漫小雪人（夜晚歪头熟睡飘 zZ、暴风雪缩身帽顶落雪眯眼 > <、连击开心蹦跳转圈 + 真实惯性双尾红围巾）
       var bodySp = st.bank.get('snowmanBody');
-      var spinP2 = spinTimer > 0 ? clamp(1 - spinTimer / 1.15, 0, 1) : 0;
-      var hopY = spinTimer > 0 ? -Math.sin(spinP2 * Math.PI) * 18 : 0;
-      var spinSx = spinTimer > 0 ? (0.35 + 0.65 * Math.abs(Math.cos(spinP2 * TAU))) : 1;
-      var happyBounce = (happyTimer > 0.05 && !st.reducedMotion) ? Math.sin(happyTimer * 8.5) * 0.035 * clamp(happyTimer, 0, 1) : 0;
-      var huddleShiver = huddleAmt > 0.05 && !st.reducedMotion ? Math.sin(st.time * 28) * 0.022 * huddleAmt : 0;
-      var baseSway = snowmanSleeping
-        ? (0.075 + Math.sin(st.time * 0.85) * 0.014)
-        : (huddleAmt * 0.08 + huddleShiver + Math.sin(st.time * 1.2) * 0.025 + Math.sin(st.time * 36) * 0.09 * shakeAmt);
-      var sway = st.reducedMotion ? (snowmanSleeping ? 0.07 : 0) : baseSway;
-      var sc = 0.94;
-      var scX = sc * (1 + huddleAmt * 0.035 - happyBounce) * spinSx;
-      var scY = sc * (1 - huddleAmt * 0.065 + happyBounce);
+      var pose = computeSnowmanPose(st);
+      var hopY = pose.hopY, sway = pose.sway, scX = pose.scX, scY = pose.scY;
       ctx.save();
       ctx.translate(snowmanX, s.bottom - 2 + hopY);
       ctx.rotate(sway);
@@ -3368,7 +3442,7 @@
         }
         ctx.restore();
       }
-      drawRopeScarf(ctx, pal);
+      drawRopeScarf(ctx, pal, pose);
     }
 
     function renderFront(ctx, st) {
@@ -3539,8 +3613,8 @@
       lastState = st;
       sky.init(st);
       buildScenery(st);
-      var s = st.layout.stage;
-      initScarf(snowmanX + 10 * 0.92, s.bottom - 2 - 47 * 0.92);
+      var p = computeSnowmanPose(st);
+      initScarf(p.knotX, p.knotY);
     }
 
     return {
