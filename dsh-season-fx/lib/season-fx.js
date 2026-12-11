@@ -86,6 +86,8 @@
     this.dayNightCycleSeconds = opts.dayNightCycleSeconds || 210;
     this.initialTimeOfDay = opts.timeOfDay !== undefined ? opts.timeOfDay : null;
     this._lastTypeMs = 0;
+    this._lastBrushMs = 0;
+    this._lastMouseMs = 0;
     this._typeStep = 0;
     this._rmAcc = 0;
     this._domReadyCb = null;
@@ -97,6 +99,7 @@
     this._onInput = this._handleInput.bind(this);
     this._onKeyDown = this._handleKeyDown.bind(this);
     this._onClick = this._handleClick.bind(this);
+    this._onMouseMove = this._handleMouseMove.bind(this);
   }
 
   function isInteractiveUiElement(el) {
@@ -251,6 +254,7 @@
     global.document.addEventListener('input', this._onInput, true);
     global.document.addEventListener('keydown', this._onKeyDown, true);
     global.document.addEventListener('click', this._onClick, { passive: true });
+    global.document.addEventListener('mousemove', this._onMouseMove, { passive: true });
 
     try {
       if (global.matchMedia) {
@@ -360,6 +364,26 @@
     if (typeof ev.clientX === 'number' && typeof ev.clientY === 'number') {
       this.triggerClick(ev.clientX, ev.clientY);
     }
+  };
+
+  Engine.prototype._handleMouseMove = function (ev) {
+    if (!this.enabled || this.state.reducedMotion || !this.scene || !ev) return;
+    var x = ev.clientX, y = ev.clientY;
+    if (typeof x !== 'number' || typeof y !== 'number') return;
+    var now = global.performance ? global.performance.now() : Date.now();
+    var m = this.state.mouse;
+    var dt = this._lastMouseMs ? Math.max(0.008, (now - this._lastMouseMs) / 1000) : 0.016;
+    var vx = m.active ? (x - m.x) / dt : 0;
+    var vy = m.active ? (y - m.y) / dt : 0;
+    m.x = x; m.y = y; m.vx = vx; m.vy = vy; m.active = true;
+    this._lastMouseMs = now;
+
+    // 仅在鼠标快速划过输入框顶边积存区时轻拂落叶/花瓣/积雪（绝不产生鼠标粒子拖尾）
+    var comp = this.state.layout && this.state.layout.composer;
+    if (!comp || Math.abs(y - comp.top) > 24 || x < comp.left || x > comp.right) return;
+    if (Math.hypot(vx, vy) < 220 || now - this._lastBrushMs < 90) return;
+    this._lastBrushMs = now;
+    this.triggerEdgeBrush(x, y, vx, vy);
   };
 
   Engine.prototype._start = function () {
@@ -511,6 +535,13 @@
     return false;
   };
 
+  Engine.prototype.triggerEdgeBrush = function (x, y, vx, vy) {
+    if (this.enabled && this.scene && typeof this.scene.onEdgeBrush === 'function' && isFinite(x) && isFinite(y)) {
+      return !!this.scene.onEdgeBrush(x, y, isFinite(vx) ? vx : 260, isFinite(vy) ? vy : 0);
+    }
+    return false;
+  };
+
   Engine.prototype.setTheme = function (t) {
     this.themeMode = (t === 'light' || t === 'dark') ? t : 'auto';
     this._syncTheme();
@@ -564,6 +595,7 @@
       global.document.removeEventListener('input', this._onInput, true);
       global.document.removeEventListener('keydown', this._onKeyDown, true);
       global.document.removeEventListener('click', this._onClick);
+      global.document.removeEventListener('mousemove', this._onMouseMove);
     }
     if (this._domReadyCb && global.document && global.document.removeEventListener) {
       global.document.removeEventListener('DOMContentLoaded', this._domReadyCb);
@@ -602,6 +634,7 @@
     triggerTyping: function (xNorm) { if (inst) inst.triggerTyping(xNorm); },
     triggerSend: function () { if (inst) inst.triggerSend(); },
     triggerClick: function (x, y) { return inst ? inst.triggerClick(x, y) : false; },
+    triggerEdgeBrush: function (x, y, vx, vy) { return inst ? inst.triggerEdgeBrush(x, y, vx, vy) : false; },
     triggerEvent: function (name) { if (inst) inst.triggerEvent(name); },
     getState: function () { return inst ? inst.getState() : null; },
     unmount: function () { if (inst) { inst.unmount(); inst = null; } },

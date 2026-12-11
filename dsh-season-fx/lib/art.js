@@ -1021,34 +1021,34 @@
     spring: {
       initial: 'clear',
       states: {
-        clear:          { dur: [16, 24], targets: { wind: 0.14, precip: 0.00, storm: 0.00, fog: 0.00, cloudCover: 0.06, rainbow: 0, aurora: 0 }, next: [['blossom_gust', 0.56], ['spring_drizzle', 0.44]] },
-        blossom_gust:   { dur: [10, 14], targets: { wind: 0.88, precip: 0.00, storm: 0.00, fog: 0.00, cloudCover: 0.14, rainbow: 0, aurora: 0 }, next: [['clear', 0.80], ['spring_drizzle', 0.20]] },
-        spring_drizzle: { dur: [12, 18], targets: { wind: 0.30, precip: 0.62, storm: 0.00, fog: 0.18, cloudCover: 0.42, rainbow: 0, aurora: 0 }, next: [['clear', 0.85], ['blossom_gust', 0.15]] }
+        clear:          { dur: [58, 92], targets: { wind: 0.14, precip: 0.00, storm: 0.00, fog: 0.00, cloudCover: 0.06, rainbow: 0, aurora: 0 }, next: [['blossom_gust', 0.56], ['spring_drizzle', 0.44]] },
+        blossom_gust:   { dur: [36, 54], targets: { wind: 0.88, precip: 0.00, storm: 0.00, fog: 0.00, cloudCover: 0.24, rainbow: 0, aurora: 0 }, next: [['clear', 0.80], ['spring_drizzle', 0.20]] },
+        spring_drizzle: { dur: [38, 56], targets: { wind: 0.32, precip: 0.64, storm: 0.00, fog: 0.20, cloudCover: 0.52, rainbow: 0, aurora: 0 }, next: [['clear', 0.85], ['blossom_gust', 0.15]] }
       }
     },
     summer: {
       initial: 'clear',
       states: {
-        clear:      { dur: [16, 24], targets: { wind: 0.10, precip: 0.00, storm: 0.00, fog: 0.00, cloudCover: 0.08, rainbow: 0.0, aurora: 0 }, next: [['rain', 0.58], ['storm', 0.42]] },
-        rain:       { dur: [12, 17], targets: { wind: 0.32, precip: 0.84, storm: 0.00, fog: 0.18, cloudCover: 0.54, rainbow: 0.0, aurora: 0 }, next: [['after_rain', 0.62], ['storm', 0.38]] },
-        storm:      { dur: [13, 18], targets: { wind: 0.92, precip: 1.00, storm: 1.00, fog: 0.34, cloudCover: 0.92, rainbow: 0.0, aurora: 0 }, next: [['after_rain', 0.82], ['rain', 0.18]] },
-        after_rain: { dur: [11, 15], targets: { wind: 0.12, precip: 0.00, storm: 0.00, fog: 0.04, cloudCover: 0.14, rainbow: 1.0, aurora: 0 }, next: [['clear', 1.00]] }
+        clear:      { dur: [58, 92], targets: { wind: 0.10, precip: 0.00, storm: 0.00, fog: 0.00, cloudCover: 0.08, rainbow: 0.0, aurora: 0 }, next: [['rain', 0.56], ['storm', 0.44]] },
+        rain:       { dur: [38, 56], targets: { wind: 0.34, precip: 0.84, storm: 0.00, fog: 0.22, cloudCover: 0.64, rainbow: 0.0, aurora: 0 }, next: [['after_rain', 0.60], ['storm', 0.40]] },
+        storm:      { dur: [44, 66], targets: { wind: 0.94, precip: 1.00, storm: 1.00, fog: 0.38, cloudCover: 0.96, rainbow: 0.0, aurora: 0 }, next: [['after_rain', 0.80], ['rain', 0.20]] },
+        after_rain: { dur: [34, 50], targets: { wind: 0.12, precip: 0.00, storm: 0.00, fog: 0.05, cloudCover: 0.14, rainbow: 1.0, aurora: 0 }, next: [['clear', 1.00]] }
       }
     },
     autumn: {
       initial: 'clear',
       states: {
-        clear:       { dur: [16, 24], targets: { wind: 0.18, precip: 0.00, storm: 0.00, fog: 0.00, cloudCover: 0.08, rainbow: 0, aurora: 0 }, next: [['gale', 0.62], ['autumn_mist', 0.38]] },
-        gale:        { dur: [11, 15], targets: { wind: 0.96, precip: 0.00, storm: 0.00, fog: 0.12, cloudCover: 0.34, rainbow: 0, aurora: 0 }, next: [['clear', 0.78], ['autumn_mist', 0.22]] },
-        autumn_mist: { dur: [13, 18], targets: { wind: 0.24, precip: 0.28, storm: 0.00, fog: 0.68, cloudCover: 0.46, rainbow: 0, aurora: 0 }, next: [['clear', 0.82], ['gale', 0.18]] }
+        clear:       { dur: [58, 92], targets: { wind: 0.18, precip: 0.00, storm: 0.00, fog: 0.00, cloudCover: 0.08, rainbow: 0, aurora: 0 }, next: [['gale', 0.62], ['autumn_mist', 0.38]] },
+        gale:        { dur: [40, 62], targets: { wind: 0.96, precip: 0.00, storm: 0.36, fog: 0.16, cloudCover: 0.60, rainbow: 0, aurora: 0 }, next: [['clear', 0.78], ['autumn_mist', 0.22]] },
+        autumn_mist: { dur: [38, 56], targets: { wind: 0.24, precip: 0.28, storm: 0.00, fog: 0.70, cloudCover: 0.54, rainbow: 0, aurora: 0 }, next: [['clear', 0.82], ['gale', 0.18]] }
       }
     },
     winter: {
       initial: 'snow',
       states: {
-        snow:        { dur: [16, 24], targets: { wind: 0.14, precip: 0.56, storm: 0.00, fog: 0.06, cloudCover: 0.24, rainbow: 0, aurora: 0.0 }, next: [['blizzard', 0.52], ['clear_frost', 0.48]] },
-        blizzard:    { dur: [12, 16], targets: { wind: 0.98, precip: 1.00, storm: 1.00, fog: 0.44, cloudCover: 0.86, rainbow: 0, aurora: 0.0 }, next: [['snow', 0.80], ['clear_frost', 0.20]] },
-        clear_frost: { dur: [14, 20], targets: { wind: 0.08, precip: 0.18, storm: 0.00, fog: 0.00, cloudCover: 0.00, rainbow: 0, aurora: 1.0 }, next: [['snow', 1.00]] }
+        snow:        { dur: [58, 92], targets: { wind: 0.14, precip: 0.56, storm: 0.00, fog: 0.06, cloudCover: 0.24, rainbow: 0, aurora: 0.0 }, next: [['blizzard', 0.54], ['clear_frost', 0.46]] },
+        blizzard:    { dur: [42, 64], targets: { wind: 0.98, precip: 1.00, storm: 1.00, fog: 0.46, cloudCover: 0.92, rainbow: 0, aurora: 0.0 }, next: [['snow', 0.80], ['clear_frost', 0.20]] },
+        clear_frost: { dur: [48, 76], targets: { wind: 0.08, precip: 0.18, storm: 0.00, fog: 0.00, cloudCover: 0.00, rainbow: 0, aurora: 1.0 }, next: [['snow', 1.00]] }
       }
     }
   };
@@ -1108,15 +1108,15 @@
         if (timer <= 0) {
           enter(pickWeighted(spec.next), false);
         }
-        var rate = Math.min(1, dt * 0.55);
+        var rate = Math.min(1, dt * 0.24);
         var tg = spec.targets;
         vals.wind = lerpNum(vals.wind, tg.wind, rate);
         vals.precip = lerpNum(vals.precip, tg.precip, rate);
-        vals.storm = lerpNum(vals.storm, tg.storm, Math.min(1, dt * 0.65));
+        vals.storm = lerpNum(vals.storm, tg.storm, Math.min(1, dt * 0.28));
         vals.fog = lerpNum(vals.fog, tg.fog, rate);
-        vals.cloudCover = lerpNum(vals.cloudCover, tg.cloudCover, rate);
-        vals.rainbow = lerpNum(vals.rainbow, tg.rainbow, Math.min(1, dt * 0.45));
-        vals.aurora = lerpNum(vals.aurora, tg.aurora, Math.min(1, dt * 0.4));
+        vals.cloudCover = lerpNum(vals.cloudCover, tg.cloudCover, Math.min(1, dt * 0.22));
+        vals.rainbow = lerpNum(vals.rainbow, tg.rainbow, Math.min(1, dt * 0.24));
+        vals.aurora = lerpNum(vals.aurora, tg.aurora, Math.min(1, dt * 0.22));
         return vals;
       }
     };
@@ -1425,6 +1425,7 @@
   NS.art = {
     PALETTES: PALETTES,
     SPRITE_KEYS: SPRITE_KEYS,
+    WEATHER_TABLES: WEATHER_TABLES,
     createNoise2D: createNoise2D,
     createWindField: createWindField,
     createDayNightCycle: createDayNightCycle,

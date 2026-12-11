@@ -608,12 +608,12 @@ test('v5: DayNightCycle & WeatherSystem drive full dawn/day/dusk/night transitio
   dn.update(0.5, true)
   assert.equal(dn.getState().period, 'day')
 
-  // WeatherSystem Markov natural transitions for every season
+  // WeatherSystem Markov natural transitions for every season (v8 extended durations up to ~95s)
   for (const season of ['spring', 'summer', 'autumn', 'winter']) {
     const ws = createWeatherSystem(season)
     const initial = ws.getPhase()
     let changed = false
-    for (let i = 0; i < 600; i++) {
+    for (let i = 0; i < 1200; i++) {
       ws.update(0.1, false)
       if (ws.getPhase() !== initial) { changed = true; break }
     }
@@ -850,6 +850,95 @@ test('v7: Real-clock DayNight default, night-preview toggle, sleeping snowman zZ
   // Restore realtime clock via time button
   timeBtn.click()
   assert.equal(SFX.getState().dayNight.mode, 'realtime', 'clicking time button again must restore realtime clock')
+
+  SFX.unmount()
+})
+
+test('v8: Extended weather durations, storm darkening & cloud lightning click, frog umbrella, snowman blizzard huddle & 3-click spin, bird/dragonfly clicks, and composer edge brush', () => {
+  const env = createMockEnv({ width: 1440, height: 900, dpr: 2 })
+  installMockAudioContext(env.window)
+  const { document } = env
+
+  const comp = document.createElement('div')
+  comp.setAttribute('class', 'composer')
+  comp._rect = { left: 270, top: 752, right: 1170, bottom: 874, width: 900, height: 122 }
+  comp._computedStyle.borderRadius = '18px'
+  document.body.appendChild(comp)
+
+  env.runFile(join(LIB_DIR, 'art.js'))
+  env.runFile(join(LIB_DIR, 'dom.js'))
+  env.runFile(join(LIB_DIR, 'scenes.js'))
+  env.runFile(join(LIB_DIR, 'season-fx.js'))
+
+  // 1) Verify extended weather durations across all 4 seasons
+  const { WEATHER_TABLES } = env.window.__DSH_SEASON_FX__.art
+  assert.ok(WEATHER_TABLES.spring.states.clear.dur[0] >= 55, 'normal weather must last >= 55s')
+  assert.ok(WEATHER_TABLES.summer.states.storm.dur[0] >= 40, 'summer storm must last >= 40s')
+  assert.ok(WEATHER_TABLES.autumn.states.gale.dur[0] >= 40, 'autumn gale must last >= 40s')
+  assert.ok(WEATHER_TABLES.winter.states.blizzard.dur[0] >= 40, 'winter blizzard must last >= 40s')
+
+  const SFX = env.window.SeasonFX
+  SFX.mount({ season: 'summer', theme: 'light', timeOfDay: 'day', controls: false, persist: false })
+
+  // 2) Summer dragonfly click makes it dart away
+  const dfBefore = SFX.instance.scene.getDebugState()
+  assert.equal(dfBefore.hasDragonfly, true)
+  assert.equal(SFX.triggerClick(dfBefore.dragonflyX, dfBefore.dragonflyY), true, 'clicking dragonfly must register hit')
+  assert.equal(SFX.instance.scene.getDebugState().dragonflyPhase, 'dart', 'clicking dragonfly must make it dart swiftly')
+
+  // 3) Summer thunderstorm: frog holds lotus-leaf umbrella, clicking dark storm cloud triggers lightning & startles frog
+  SFX.triggerEvent('storm')
+  env.stepFrame(16.67)
+  const stStorm = SFX.instance.scene.getDebugState()
+  assert.equal(stStorm.frogHasUmbrella, true, 'idle frog in thunderstorm must hold mini lotus-leaf umbrella')
+  const strikesBefore = stStorm.lightningStrikes
+  assert.equal(SFX.triggerClick(620, 80), true, 'clicking top dark storm clouds must summon manual lightning')
+  assert.equal(SFX.instance.scene.getDebugState().lightningStrikes, strikesBefore + 1, 'manual cloud click must spawn a new lightning bolt')
+
+  // 4) Summer composer edge brush during rain creates ripples
+  const ripBefore = SFX.instance.scene.getDebugState().ripples
+  assert.equal(SFX.triggerEdgeBrush(500, 752, 420, 10), true, 'fast swipe over wet composer top must brush droplets')
+  assert.ok(SFX.instance.scene.getDebugState().ripples > ripBefore)
+
+  // 5) Autumn: clicking flying geese boosts flock, clicking gale sky spawns vortex ribbon, edge brush sweeps settled leaves
+  SFX.setSeason('autumn')
+  const auInit = SFX.instance.scene.getDebugState()
+  assert.ok(auInit.geeseCount >= 5)
+  assert.equal(SFX.triggerClick(auInit.geeseX, auInit.geeseY), true, 'clicking geese formation must register hit')
+  assert.ok(SFX.instance.scene.getDebugState().geeseBoost > 0.5, 'clicking geese must boost flock')
+  SFX.triggerEvent('gale')
+  const ribBefore = SFX.instance.scene.getDebugState().ribbons
+  assert.equal(SFX.triggerClick(700, 220), true, 'clicking high sky in autumn gale must summon local wind vortex')
+  assert.ok(SFX.instance.scene.getDebugState().ribbons > ribBefore)
+  SFX.triggerEvent('clear')
+  SFX.setSeason('autumn')
+  // Swipe across composer top to sweep settled leaves
+  let sweptAny = false
+  for (let x = 310; x <= 1120; x += 60) {
+    if (SFX.triggerEdgeBrush(x, 752, 380, 0)) sweptAny = true
+  }
+  assert.equal(sweptAny, true, 'edge brush across composer top must sweep settled autumn leaves')
+
+  // 6) Winter: blizzard makes snowman huddle, 3 clicks trigger hop & spin combo, edge brush kicks up snow powder
+  SFX.setSeason('winter')
+  SFX.setTimeOfDay('day')
+  SFX.triggerEvent('blizzard')
+  for (let i = 0; i < 20; i++) env.stepFrame(50)
+  assert.equal(SFX.instance.scene.getDebugState().snowmanHuddling, true, 'snowman must huddle during blizzard')
+  const sx = SFX.instance.scene.getDebugState().snowmanX
+  assert.equal(SFX.triggerClick(sx, 845), true)
+  assert.equal(SFX.triggerClick(sx, 845), true)
+  assert.equal(SFX.triggerClick(sx, 845), true)
+  assert.equal(SFX.instance.scene.getDebugState().snowmanSpinning, true, '3 rapid clicks on snowman must trigger happy hop & spin combo')
+  const puffsBefore = SFX.instance.scene.getDebugState().shakePuffs
+  assert.equal(SFX.triggerEdgeBrush(550, 752, -360, 0), true, 'fast swipe over snowy composer edge must brush snow powder')
+  assert.ok(SFX.instance.scene.getDebugState().shakePuffs > puffsBefore)
+
+  // 7) Spring: clicking swallow triggers agile boost
+  SFX.setSeason('spring')
+  SFX.setTimeOfDay('day')
+  assert.equal(SFX.triggerClick(220, 74), true, 'clicking high-sky swallow must register hit')
+  assert.equal(SFX.instance.scene.getDebugState().swallowBoosted, true, 'clicking swallow must trigger boost')
 
   SFX.unmount()
 })
