@@ -509,9 +509,6 @@
     this._drawAura(ctx);
     this._drawBursts(ctx);
 
-    // 关键修复：把输入框与任何打开的菜单/弹层从特效层柔和挖空，
-    // 避免白色光晕/霜层"挡住"正文与交互控件。
-    this._maskUi(ctx);
 
     if (clipped) ctx.restore();
   };
