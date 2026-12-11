@@ -891,12 +891,22 @@
     ];
   }
 
+  function realClockPhase(date) {
+    var d = date || new Date();
+    return (d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600) / 24;
+  }
+
   function createDayNightCycle(opts) {
     opts = opts || {};
-    var cycleSeconds = Math.max(20, Number(opts.cycleSeconds) || 210); // 默认 3.5 分钟走完一轮日夜
+    var cycleSeconds = Math.max(20, Number(opts.cycleSeconds) || 210);
     var speed = (opts.speed !== undefined && isFinite(Number(opts.speed)) && Number(opts.speed) >= 0) ? Number(opts.speed) : 1;
+    // 默认跟随电脑当前真实时间；若显式传入 initialPhase / cycleSeconds / mode:'cycle' 则按模拟循环运行
+    var mode = opts.mode || ((opts.initialPhase !== undefined || opts.cycleSeconds !== undefined) ? 'cycle' : 'realtime');
     var initP = Number(opts.initialPhase);
-    var phase = (opts.initialPhase !== undefined && isFinite(initP)) ? ((initP % 1) + 1) % 1 : 0.38;
+    var phase = (mode === 'realtime')
+      ? realClockPhase()
+      : ((opts.initialPhase !== undefined && isFinite(initP)) ? ((initP % 1) + 1) % 1 : 0.38);
+    var realSyncAcc = 0;
 
     function compute(p) {
       var k0 = DAY_NIGHT_KEYS[0], k1 = DAY_NIGHT_KEYS[1];
@@ -940,7 +950,35 @@
 
     return {
       state: state,
+      getMode: function () { return mode; },
+      setMode: function (nextMode) {
+        if (nextMode === 'realtime') {
+          mode = 'realtime';
+          phase = realClockPhase();
+          state = compute(phase);
+          this.state = state;
+        } else if (nextMode === 'cycle') {
+          mode = 'cycle';
+        } else if (nextMode === 'fixed') {
+          mode = 'fixed';
+        }
+        return state;
+      },
       update: function (dt, reducedMotion) {
+        if (mode === 'realtime') {
+          // 真实时间每秒同步一次本地时钟（减弱动态模式下也保持真实天色）
+          realSyncAcc += dt || 0.016;
+          if (realSyncAcc >= 1.0) {
+            realSyncAcc = 0;
+            phase = realClockPhase();
+            state = compute(phase);
+            this.state = state;
+          }
+          return state;
+        }
+        if (mode === 'fixed') {
+          return state;
+        }
         if (reducedMotion) {
           phase = 0.44;
           state = compute(phase);
@@ -954,11 +992,18 @@
         return state;
       },
       setPhase: function (val) {
-        if (typeof val === 'string' && DAY_NIGHT_PRESETS[val] !== undefined) {
+        if (val === 'realtime' || val === 'auto') {
+          mode = 'realtime';
+          phase = realClockPhase();
+        } else if (typeof val === 'string' && DAY_NIGHT_PRESETS[val] !== undefined) {
+          if (mode === 'realtime') mode = 'fixed';
           phase = DAY_NIGHT_PRESETS[val];
         } else if (val !== null && val !== undefined && val !== '') {
           var num = Number(val);
-          if (isFinite(num)) phase = ((num % 1) + 1) % 1;
+          if (isFinite(num)) {
+            if (mode === 'realtime') mode = 'fixed';
+            phase = ((num % 1) + 1) % 1;
+          }
         }
         state = compute(phase);
         this.state = state;
@@ -1318,6 +1363,51 @@
           playOneShot(tc.crack, t0 + 0.02, 0.32, 2600, rate);
           playOneShot(tc.sub, t0 + 0.06, 0.45, 180, 0.92 + Math.random() * 0.16);
           playOneShot(tc.rumble, t0 + 0.14, 0.38, 320, 0.90 + Math.random() * 0.20);
+        } catch (e) {}
+        return true;
+      },
+      playCroak: function () {
+        if (!enabled || suspended) return false;
+        if (!ensureGraph() || !ctx || !ctx.createOscillator) return false;
+        try {
+          var t0 = ctx.currentTime;
+          for (var c = 0; c < 2; c++) {
+            var osc = ctx.createOscillator();
+            var flt = ctx.createBiquadFilter();
+            var g = ctx.createGain();
+            osc.type = 'triangle';
+            var ts = t0 + c * 0.11;
+            osc.frequency.setValueAtTime(175 + c * 25, ts);
+            osc.frequency.exponentialRampToValueAtTime(320 + c * 35, ts + 0.045);
+            osc.frequency.exponentialRampToValueAtTime(200, ts + 0.09);
+            flt.type = 'bandpass'; flt.frequency.value = 520; flt.Q.value = 2.4;
+            g.gain.setValueAtTime(0.001, ts);
+            g.gain.linearRampToValueAtTime(0.16, ts + 0.015);
+            g.gain.exponentialRampToValueAtTime(0.001, ts + 0.095);
+            osc.connect(flt); flt.connect(g); g.connect(masterGain);
+            osc.start(ts); osc.stop(ts + 0.10);
+          }
+        } catch (e) {}
+        return true;
+      },
+      playChime: function () {
+        if (!enabled || suspended) return false;
+        if (!ensureGraph() || !ctx || !ctx.createOscillator) return false;
+        try {
+          var t0 = ctx.currentTime;
+          var freqs = [784, 1174.66];
+          for (var i = 0; i < freqs.length; i++) {
+            var osc = ctx.createOscillator();
+            var g = ctx.createGain();
+            osc.type = 'sine';
+            var ts = t0 + i * 0.06;
+            osc.frequency.setValueAtTime(freqs[i], ts);
+            g.gain.setValueAtTime(0.001, ts);
+            g.gain.linearRampToValueAtTime(0.08, ts + 0.015);
+            g.gain.exponentialRampToValueAtTime(0.001, ts + 0.42);
+            osc.connect(g); g.connect(masterGain);
+            osc.start(ts); osc.stop(ts + 0.45);
+          }
         } catch (e) {}
         return true;
       },

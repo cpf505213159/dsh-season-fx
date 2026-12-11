@@ -82,6 +82,7 @@
     };
     this.dayNight = null;
     this.audio = null;
+    this.dayNightMode = opts.dayNightMode || 'realtime';
     this.dayNightCycleSeconds = opts.dayNightCycleSeconds || 210;
     this.initialTimeOfDay = opts.timeOfDay !== undefined ? opts.timeOfDay : null;
     this._lastTypeMs = 0;
@@ -95,6 +96,22 @@
     this._onRmChange = this._rmChange.bind(this);
     this._onInput = this._handleInput.bind(this);
     this._onKeyDown = this._handleKeyDown.bind(this);
+    this._onClick = this._handleClick.bind(this);
+  }
+
+  function isInteractiveUiElement(el) {
+    var cur = el;
+    for (var i = 0; i < 6 && cur; i++) {
+      if (cur.nodeType === 1) {
+        if (cur.getAttribute && cur.getAttribute('data-dsf-ui') === '1') return true;
+        var tag = (cur.tagName || '').toUpperCase();
+        if (tag === 'BUTTON' || tag === 'A' || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'LABEL') return true;
+        var role = cur.getAttribute && cur.getAttribute('role');
+        if (role === 'button' || role === 'link' || role === 'menuitem' || role === 'textbox') return true;
+      }
+      cur = cur.parentNode;
+    }
+    return false;
   }
 
   function isEditableComposerTarget(el) {
@@ -191,7 +208,7 @@
     this.state.theme = this._resolveTheme();
     this.state.bank = art.createSpriteBank(this.state.theme, this.state.dpr);
     if (art.createDayNightCycle) {
-      this.dayNight = art.createDayNightCycle({ cycleSeconds: this.dayNightCycleSeconds });
+      this.dayNight = art.createDayNightCycle({ mode: this.dayNightMode, cycleSeconds: this.dayNightCycleSeconds });
       if (this.initialTimeOfDay !== null) this.dayNight.setPhase(this.initialTimeOfDay);
       this.state.dayNight = this.dayNight.getState();
     }
@@ -200,6 +217,12 @@
     }
     this.state.onLightning = function () {
       if (self.audio) self.audio.playThunder();
+    };
+    this.state.onCroak = function () {
+      if (self.audio) self.audio.playCroak();
+    };
+    this.state.onChime = function () {
+      if (self.audio) self.audio.playChime();
     };
 
     this._syncCanvasSize();
@@ -212,12 +235,14 @@
         season: this.season,
         enabled: this.enabled,
         audio: this.audio ? this.audio.isEnabled() : false,
+        nightPreview: !!(this.dayNight && this.dayNight.getMode() === 'fixed' && this.state.dayNight && this.state.dayNight.period === 'night'),
         theme: this.state.theme,
         position: this.pillPosition,
         persist: this.persist,
         onSeason: function (nextSeason) { self.setSeason(nextSeason); },
         onToggle: function (nextEnabled) { self.setEnabled(nextEnabled); },
-        onAudio: function (nextAudio) { self.setAudioEnabled(nextAudio); }
+        onAudio: function (nextAudio) { self.setAudioEnabled(nextAudio); },
+        onTimeToggle: function (wantNight) { self.setTimeOfDay(wantNight ? 'night' : 'realtime'); }
       });
     }
 
@@ -225,6 +250,7 @@
     global.document.addEventListener('visibilitychange', this._onVis);
     global.document.addEventListener('input', this._onInput, true);
     global.document.addEventListener('keydown', this._onKeyDown, true);
+    global.document.addEventListener('click', this._onClick, { passive: true });
 
     try {
       if (global.matchMedia) {
@@ -325,6 +351,15 @@
     var txt = typeof el.value === 'string' ? el.value : (el.textContent || '');
     if (!txt || !txt.trim()) return;
     this.triggerSend();
+  };
+
+  Engine.prototype._handleClick = function (ev) {
+    if (!this.enabled || this.state.reducedMotion || !this.scene || !ev) return;
+    var el = resolveEventTarget(ev);
+    if (isInteractiveUiElement(el)) return;
+    if (typeof ev.clientX === 'number' && typeof ev.clientY === 'number') {
+      this.triggerClick(ev.clientX, ev.clientY);
+    }
   };
 
   Engine.prototype._start = function () {
@@ -469,6 +504,13 @@
     }
   };
 
+  Engine.prototype.triggerClick = function (x, y) {
+    if (this.enabled && this.scene && typeof this.scene.onClick === 'function' && isFinite(x) && isFinite(y)) {
+      return !!this.scene.onClick(x, y);
+    }
+    return false;
+  };
+
   Engine.prototype.setTheme = function (t) {
     this.themeMode = (t === 'light' || t === 'dark') ? t : 'auto';
     this._syncTheme();
@@ -478,6 +520,10 @@
   Engine.prototype.setTimeOfDay = function (val) {
     if (this.dayNight) {
       this.state.dayNight = this.dayNight.setPhase(val);
+      if (this.pill) {
+        var isNightPreview = this.dayNight.getMode() === 'fixed' && this.state.dayNight && this.state.dayNight.period === 'night';
+        this.pill.update({ nightPreview: isNightPreview });
+      }
       if (this.canvas) this._render();
     }
   };
@@ -500,7 +546,7 @@
       enabled: this.enabled,
       audio: this.audio ? this.audio.isEnabled() : false,
       reducedMotion: this.state.reducedMotion,
-      dayNight: dn ? { phase: dn.phase, period: dn.period, nightness: dn.nightness } : null,
+      dayNight: dn ? { mode: this.dayNight ? this.dayNight.getMode() : 'realtime', phase: dn.phase, period: dn.period, nightness: dn.nightness } : null,
       weather: dbg ? (dbg.weatherPhase || null) : null,
       layout: this.state.layout
     };
@@ -517,6 +563,7 @@
       global.document.removeEventListener('visibilitychange', this._onVis);
       global.document.removeEventListener('input', this._onInput, true);
       global.document.removeEventListener('keydown', this._onKeyDown, true);
+      global.document.removeEventListener('click', this._onClick);
     }
     if (this._domReadyCb && global.document && global.document.removeEventListener) {
       global.document.removeEventListener('DOMContentLoaded', this._domReadyCb);
@@ -535,6 +582,8 @@
     this.state.bank = null;
     this.state.layout = null;
     this.state.onLightning = null;
+    this.state.onCroak = null;
+    this.state.onChime = null;
   };
 
   global.SeasonFX = {
@@ -552,6 +601,7 @@
     setAudioEnabled: function (b) { return inst ? inst.setAudioEnabled(b) : false; },
     triggerTyping: function (xNorm) { if (inst) inst.triggerTyping(xNorm); },
     triggerSend: function () { if (inst) inst.triggerSend(); },
+    triggerClick: function (x, y) { return inst ? inst.triggerClick(x, y) : false; },
     triggerEvent: function (name) { if (inst) inst.triggerEvent(name); },
     getState: function () { return inst ? inst.getState() : null; },
     unmount: function () { if (inst) { inst.unmount(); inst = null; } },

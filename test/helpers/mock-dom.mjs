@@ -47,7 +47,8 @@ export function createMockContext(canvas) {
     createRadialGradient(x0, y0, r0, x1, y1, r1) {
       const stops = []
       return { type: 'radial', x0, y0, r0, x1, y1, r1, stops, addColorStop(o, c) { stops.push([o, c]) } }
-    }
+    },
+    fillText(text, x, y) { ops.push(['fillText', text, x, y]) }
   }
   return ctx
 }

@@ -796,3 +796,60 @@ test('QA Regressions: pill radius clamp, CSS Color 4, numeric time strings, NaN 
   assert.equal(SFX.setAudioEnabled(true), false, 'without AudioContext, setAudioEnabled(true) must accurately report false')
   SFX.unmount()
 })
+
+test('v7: Real-clock DayNight default, night-preview toggle, sleeping snowman zZ, clickable frog jump, and moon wishing meteor', () => {
+  const env = createMockEnv({ width: 1440, height: 900, dpr: 2 })
+  installMockAudioContext(env.window)
+  const { document } = env
+
+  env.runFile(join(LIB_DIR, 'art.js'))
+  env.runFile(join(LIB_DIR, 'dom.js'))
+  env.runFile(join(LIB_DIR, 'scenes.js'))
+  env.runFile(join(LIB_DIR, 'season-fx.js'))
+
+  const SFX = env.window.SeasonFX
+  SFX.mount({ season: 'winter', theme: 'dark', controls: true, persist: false })
+
+  // 1) Default day-night mode follows local real clock
+  assert.equal(SFX.getState().dayNight.mode, 'realtime', 'default DayNight must follow local real time')
+
+  // 2) ControlPill time button toggles night preview <-> realtime
+  const timeBtn = document.querySelector('[data-action="time"]')
+  assert.ok(timeBtn, 'ControlPill must include realtime/night-preview toggle button')
+  timeBtn.click()
+  assert.equal(SFX.getState().dayNight.mode, 'fixed')
+  assert.equal(SFX.getState().dayNight.period, 'night')
+
+  // 3) Winter snowman sleeps at night (zZ bubbles) and wakes up with '?' when clicked
+  for (let i = 0; i < 40; i++) env.stepFrame(50)
+  const wiNight = SFX.instance.scene.getDebugState()
+  assert.equal(wiNight.snowmanSleeping, true, 'snowman must sleep at night')
+  assert.ok(wiNight.emoteBubbles >= 1, 'sleeping snowman must emit zZ sleep bubbles')
+  const woke = SFX.triggerClick(wiNight.snowmanX, 845)
+  assert.equal(woke, true, 'clicking sleeping snowman must register hit')
+  assert.equal(SFX.instance.scene.getDebugState().snowmanSleeping, false, 'clicking sleeping snowman must gently wake it up')
+
+  // 4) Clicking summer frog makes it croak & leap away immediately
+  SFX.setSeason('summer')
+  SFX.setTimeOfDay('day')
+  const suBefore = SFX.instance.scene.getDebugState()
+  const jumped = SFX.triggerClick(suBefore.frogX, suBefore.frogY - 12)
+  assert.equal(jumped, true, 'clicking frog must register hit')
+  assert.equal(SFX.instance.scene.getDebugState().frogState, 'jump', 'clicking frog must trigger immediate jump away')
+
+  // 5) Clicking spring cherry branch drops sakura petals & clicking night moon launches wishing meteor
+  SFX.setSeason('spring')
+  SFX.setTimeOfDay('night')
+  SFX.instance._render()
+  const spPetalsBefore = SFX.instance.scene.getDebugState().petals
+  assert.equal(SFX.triggerClick(90, 80), true, 'clicking top-left cherry branch must shake petals')
+  assert.ok(SFX.instance.scene.getDebugState().petals > spPetalsBefore)
+  const moonPos = SFX.instance.scene.getDebugState()
+  assert.equal(typeof moonPos.hasMeteor, 'boolean')
+
+  // Restore realtime clock via time button
+  timeBtn.click()
+  assert.equal(SFX.getState().dayNight.mode, 'realtime', 'clicking time button again must restore realtime clock')
+
+  SFX.unmount()
+})

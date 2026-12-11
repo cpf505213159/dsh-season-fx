@@ -69,6 +69,20 @@
     var fogPuffs = [];
     var meteor = null;
     var meteorTimer = rand(10, 18);
+    var moonPos = { x: -999, y: -999, vis: 0 };
+    var moonPulse = 0;
+
+    function launchMeteor(s, fromX, fromY) {
+      var fromLeft = fromX !== undefined ? (fromX < s.left + s.width * 0.5) : (Math.random() < 0.55);
+      meteor = {
+        x: fromX !== undefined ? fromX : (fromLeft ? rand(s.left + s.width * 0.08, s.left + s.width * 0.36) : rand(s.left + s.width * 0.58, s.right - 40)),
+        y: fromY !== undefined ? fromY : rand(s.top + 18, s.top + Math.min(120, s.height * 0.16)),
+        vx: fromLeft ? rand(320, 460) : rand(-460, -320),
+        vy: rand(120, 195),
+        life: 0.82, max: 0.82,
+        wishing: fromX !== undefined
+      };
+    }
 
     function init(st) {
       var s = st.layout.stage;
@@ -128,6 +142,7 @@
           else if (fp.x + fp.r < s.left - 80) fp.x = s.right + fp.r + 40;
         }
       }
+      if (moonPulse > 0) moonPulse = Math.max(0, moonPulse - dt * 1.6);
       if (st.reducedMotion) { meteor = null; return; }
       if (meteor) {
         meteor.x += meteor.vx * dt;
@@ -137,17 +152,21 @@
       } else if (dn.starAlpha > 0.45 && (cloudCover || 0) < 0.42) {
         meteorTimer -= dt;
         if (meteorTimer <= 0) {
-          var fromLeft = Math.random() < 0.55;
-          meteor = {
-            x: fromLeft ? rand(s.left + s.width * 0.08, s.left + s.width * 0.36) : rand(s.left + s.width * 0.58, s.right - 40),
-            y: rand(s.top + 18, s.top + Math.min(120, s.height * 0.16)),
-            vx: fromLeft ? rand(320, 460) : rand(-460, -320),
-            vy: rand(130, 210),
-            life: 0.72, max: 0.72
-          };
+          launchMeteor(s);
           meteorTimer = rand(14, 24);
         }
       }
+    }
+
+    function onClick(x, y, st) {
+      if (!st || st.reducedMotion || moonPos.vis <= 0.12) return false;
+      if (Math.hypot(x - moonPos.x, y - moonPos.y) <= 38) {
+        moonPulse = 1.0;
+        launchMeteor(st.layout.stage, moonPos.x - 14, moonPos.y + 8);
+        if (typeof st.onChime === 'function') st.onChime();
+        return true;
+      }
+      return false;
     }
 
     function drawCrescentMoon(ctx, x, y, r, alpha, isDark) {
@@ -362,25 +381,30 @@
       }
 
       var moonVis = dn.moonAlpha * (1 - cloud * 0.72);
+      moonPos.vis = moonVis;
       if (moonVis > 0.02) {
         var mx = s.right - clamp(s.width * 0.12, 84, 178) - dn.moonArc * 28;
         var my = s.top + clamp(s.height * 0.12, 54, 108) - Math.sin(dn.moonArc * Math.PI) * 18;
-        drawCrescentMoon(ctx, mx, my, 16, moonVis, isDark);
+        moonPos.x = mx; moonPos.y = my;
+        drawCrescentMoon(ctx, mx, my, 16 + moonPulse * 2.5, clamp(moonVis + moonPulse * 0.3, 0, 1), isDark);
+        if (moonPulse > 0.04) {
+          drawFourPointStar(ctx, mx - 18, my - 10, 8 * moonPulse, '#fff8dc', moonPulse * 0.9);
+        }
       }
 
-      if (meteor && starVis > 0.25) {
+      if (meteor && (starVis > 0.25 || meteor.wishing)) {
         var mk = meteor.life / meteor.max;
-        var ma = Math.sin(mk * Math.PI) * starVis;
-        var len = 0.14;
+        var ma = Math.sin(mk * Math.PI) * (meteor.wishing ? 1 : starVis);
+        var len = meteor.wishing ? 0.18 : 0.14;
         var tx = meteor.x - meteor.vx * len, ty = meteor.y - meteor.vy * len;
         ctx.save();
         var metG = ctx.createLinearGradient(tx, ty, meteor.x, meteor.y);
         metG.addColorStop(0, 'rgba(255,255,255,0)');
-        metG.addColorStop(1, 'rgba(246,250,255,' + (ma * 0.95) + ')');
-        ctx.strokeStyle = metG; ctx.lineWidth = 1.8; ctx.lineCap = 'round';
+        metG.addColorStop(1, 'rgba(246,250,255,' + (ma * 0.98) + ')');
+        ctx.strokeStyle = metG; ctx.lineWidth = meteor.wishing ? 2.4 : 1.8; ctx.lineCap = 'round';
         ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(meteor.x, meteor.y); ctx.stroke();
         ctx.fillStyle = 'rgba(255,255,255,' + ma + ')';
-        ctx.beginPath(); ctx.arc(meteor.x, meteor.y, 2.0, 0, TAU); ctx.fill();
+        ctx.beginPath(); ctx.arc(meteor.x, meteor.y, meteor.wishing ? 2.6 : 2.0, 0, TAU); ctx.fill();
         ctx.restore();
       }
 
@@ -406,7 +430,7 @@
       }
     }
 
-    return { init: init, update: update, render: render };
+    return { init: init, update: update, render: render, onClick: onClick, getMoonPos: function () { return moonPos; }, hasMeteor: function () { return !!meteor; } };
   }
 
   function drawAmbientWash(ctx, st, pal, isDark) {
@@ -1180,6 +1204,42 @@
       }
     }
 
+    function onClick(x, y) {
+      if (!lastState || lastState.reducedMotion) return false;
+      if (sky.onClick(x, y, lastState)) return true;
+      var s = lastState.layout.stage;
+      var pal = getPalette(lastState, 'spring');
+      // 1) 点击彩蝶：欢快振翅加速飞起并洒下一串珠光鳞粉
+      for (var b = 0; b < butterflies.length; b++) {
+        var bf = butterflies[b];
+        if (Math.hypot(x - bf.x, y - bf.y) <= 38) {
+          bf.mode = 'fly';
+          bf.ref = -1;
+          bf.vx = (bf.x < x ? -1 : 1) * rand(85, 145);
+          bf.vy = rand(-120, -65);
+          pickButterflyTarget(bf, s);
+          for (var k = 0; k < 6 && motes.length < 96; k++) {
+            motes.push({ x: bf.x + rand(-8, 8), y: bf.y + rand(-8, 8), vx: rand(-45, 45), vy: rand(-55, 20), life: 0, max: rand(1.0, 1.8), sz: rand(5, 9), col: bf.pal.glow, ph: rand(0, TAU), seed: rand(0, 99) });
+          }
+          if (typeof lastState.onChime === 'function') lastState.onChime();
+          return true;
+        }
+      }
+      // 2) 点击左上/右上樱花枝：枝条微震，簌簌飘落一阵樱吹雪
+      var hitLeftBranch = x < s.left + 260 && y < s.top + 220;
+      var hitRightBranch = x > s.right - 260 && y < s.top + 220;
+      if (hitLeftBranch || hitRightBranch) {
+        wind.triggerSurge(0.65, s.width);
+        for (var p = 0; p < 14; p++) {
+          spawnPetal(s, x + rand(-48, 48), y + rand(-24, 34), true);
+        }
+        if (glints.length < 20) glints.push({ x: x, y: y, life: 0.7, max: 0.7, sz: 9, col: pal.sparkle });
+        if (typeof lastState.onChime === 'function') lastState.onChime();
+        return true;
+      }
+      return false;
+    }
+
     function getAudioState() {
       return { rain: weather.values.precip * 0.65, wind: weather.values.wind * 0.78 };
     }
@@ -1188,8 +1248,8 @@
 
     return {
       init: init, resize: resize, update: update, renderBack: renderBack, renderFront: renderFront,
-      triggerEvent: triggerEvent, onTyping: onTyping, onSend: onSend, getAudioState: getAudioState,
-      getDebugState: function () { return { weatherPhase: weather.getPhase(), petals: petals.length, butterflies: butterflies.length, swallows: swallows.length, rested: rested.length }; }
+      triggerEvent: triggerEvent, onTyping: onTyping, onSend: onSend, onClick: onClick, getAudioState: getAudioState,
+      getDebugState: function () { return { weatherPhase: weather.getPhase(), petals: petals.length, butterflies: butterflies.length, swallows: swallows.length, rested: rested.length, hasMeteor: sky.hasMeteor() }; }
     };
   }
 
@@ -1686,14 +1746,16 @@
       }
       ctx.restore();
 
-      // 挤压拉伸二次元青蛙 + 偶发鼓腮轻鸣声波
-      var frogKey = frog.state === 'jump' ? 'frogJump' : frog.state === 'crouch' ? 'frogCrouch' : frog.state === 'blink' ? 'frogBlink' : 'frogIdle';
-      var breath = frog.state === 'idle' ? (1 + 0.024 * Math.sin(st.time * 3.1)) : 1;
+      // 挤压拉伸二次元青蛙 + 偶发鼓腮轻鸣声波 + 深夜打瞌睡闭眼
+      var dnF = getDayNight(st);
+      var frogSleeping = dnF.nightness > 0.65 && frog.state === 'idle' && frog.croak <= 0.05 && stormIntensity < 0.35;
+      var frogKey = frog.state === 'jump' ? 'frogJump' : frog.state === 'crouch' ? 'frogCrouch' : (frog.state === 'blink' || frogSleeping) ? 'frogBlink' : 'frogIdle';
+      var breath = frog.state === 'idle' ? (1 + (frogSleeping ? 0.016 : 0.024) * Math.sin(st.time * (frogSleeping ? 1.8 : 3.1))) : 1;
       var stormDuck = (frog.state === 'idle' && stormIntensity > 0.45) ? 0.88 : 1;
       var croakPuff = frog.croak > 0 ? Math.sin(frog.croak * Math.PI) : 0;
       var sqX = 1 + frog.landSquash * 0.16 + croakPuff * 0.08 + (frog.state === 'jump' ? -0.08 : 0);
       var sqY = (1 - frog.landSquash * 0.14 + croakPuff * 0.04 + (frog.state === 'jump' ? 0.1 : 0)) * breath * stormDuck;
-      drawSprite(ctx, st.bank.get(frogKey), frog.x, frog.y, 0.86 * sqX * (frog.state === 'jump' ? frog.dir : 1), 0.86 * sqY, 0, 0.96);
+      drawSprite(ctx, st.bank.get(frogKey), frog.x, frog.y, 0.86 * sqX * (frog.state === 'jump' ? frog.dir : 1), 0.86 * sqY, frogSleeping ? Math.sin(st.time * 1.1) * 0.04 : 0, 0.96);
       if (croakPuff > 0.05) {
         ctx.save();
         // 鼓起的淡奶绿小鸣囊
@@ -1795,6 +1857,45 @@
       }
     }
 
+    function onClick(x, y) {
+      if (!lastState || lastState.reducedMotion) return false;
+      if (sky.onClick(x, y, lastState)) return true;
+      var s = lastState.layout.stage, comp = lastState.layout.composer;
+      var anchor = resolveCornerAnchor(lastState.layout, true, 118);
+      // 1) 点击青蛙：鼓腮“呱”一声并立刻抛物线跳走！
+      if (frog && Math.hypot(x - frog.x, y - (frog.y - 14)) <= 46) {
+        frog.croak = 1.0;
+        if (typeof lastState.onCroak === 'function') lastState.onCroak();
+        addRipple(frog.x, frog.y + 4, 24, 5);
+        frog.state = 'jump';
+        frog.hopProgress = 0;
+        frog.fromX = frog.x;
+        frog.fromY = frog.y;
+        if (!frog.onComposer && comp) {
+          frog.toX = anchor.isRight ? (comp.right - 44) : (comp.left + 44);
+          frog.toY = comp.top + 3;
+          frog.onComposer = true;
+        } else if (frog.onComposer) {
+          frog.toX = frog.homeX;
+          frog.toY = frog.homeY;
+          frog.onComposer = false;
+        } else {
+          var shift = anchor.isRight ? -rand(95, 165) : rand(95, 165);
+          frog.toX = clamp(frog.x + shift, s.left + 50, s.right - 50);
+          frog.toY = frog.homeY;
+        }
+        frog.dir = frog.toX >= frog.fromX ? 1 : -1;
+        return true;
+      }
+      // 2) 点击角落荷叶/粉荷：溅起露珠涟漪
+      if (Math.hypot(x - anchor.x, y - (s.bottom - 22)) <= 72) {
+        addRipple(x, s.bottom - 8, 22, 4);
+        if (typeof lastState.onChime === 'function') lastState.onChime();
+        return true;
+      }
+      return false;
+    }
+
     function getAudioState() {
       return { rain: rainIntensity, wind: weather.values.wind };
     }
@@ -1828,7 +1929,7 @@
 
     return {
       init: init, resize: resize, update: update, renderBack: renderBack, renderFront: renderFront,
-      triggerEvent: triggerEvent, onTyping: onTyping, onSend: onSend, getAudioState: getAudioState,
+      triggerEvent: triggerEvent, onTyping: onTyping, onSend: onSend, onClick: onClick, getAudioState: getAudioState,
       getDebugState: function () {
         return {
           weatherPhase: weather.getPhase(),
@@ -1838,6 +1939,8 @@
           hasLightning: !!lightning,
           ripples: ripples.length,
           frogState: frog ? frog.state : null,
+          frogX: frog ? frog.x : 0,
+          frogY: frog ? frog.y : 0,
           hasDragonfly: !!dragonfly
         };
       }
@@ -2309,6 +2412,35 @@
       }
     }
 
+    function onClick(x, y) {
+      if (!lastState || lastState.reducedMotion) return false;
+      if (sky.onClick(x, y, lastState)) return true;
+      var s = lastState.layout.stage;
+      var pal = getPalette(lastState, 'autumn');
+      // 1) 点击左上/右上枫杏枝：阵风微拂并洒下一片翻滚红枫银杏
+      if ((x < s.left + 260 && y < s.top + 220) || (x > s.right - 260 && y < s.top + 220)) {
+        wind.triggerSurge(0.72, s.width);
+        for (var i = 0; i < 10; i++) {
+          spawnLeaf(s, false, x + rand(-46, 46), y + rand(-20, 32));
+        }
+        for (var f = 0; f < 6 && flecks.length < 56; f++) {
+          flecks.push({ x: x + rand(-24, 24), y: y + rand(-12, 24), vx: rand(40, 140), vy: rand(-20, 40), r: rand(1.5, 2.8), rot: rand(0, TAU), col: f % 2 ? pal.ginkgoA : pal.mapleB, life: rand(0.9, 1.6), max: 1.6 });
+        }
+        if (typeof lastState.onChime === 'function') lastState.onChime();
+        return true;
+      }
+      // 2) 点击底角秋日芒草：吹散一团轻盈白色芒草绒毛随风飘远
+      if (y > s.bottom - 125 && (x < s.left + 250 || x > s.right - 250)) {
+        wind.triggerSurge(0.55, s.width);
+        for (var m = 0; m < 10 && motes.length < 80; m++) {
+          motes.push({ x: x + rand(-28, 28), y: y + rand(-18, 12), vx: rand(30, 95), vy: rand(-62, -18), life: 0, max: rand(2.2, 4.0), sz: rand(5, 9), col: '255,250,236', ph: rand(0, TAU), seed: rand(0, 99) });
+        }
+        if (typeof lastState.onChime === 'function') lastState.onChime();
+        return true;
+      }
+      return false;
+    }
+
     function getAudioState() {
       return { rain: weather.values.precip * 0.55, wind: gust };
     }
@@ -2317,7 +2449,7 @@
 
     return {
       init: init, resize: resize, update: update, renderBack: renderBack, renderFront: renderFront,
-      triggerEvent: triggerEvent, onTyping: onTyping, onSend: onSend, getAudioState: getAudioState,
+      triggerEvent: triggerEvent, onTyping: onTyping, onSend: onSend, onClick: onClick, getAudioState: getAudioState,
       getDebugState: function () {
         return { weatherPhase: weather.getPhase(), gust: gust, settledLeaves: settled.length, flecks: flecks.length, geeseCount: geese ? geese.birds.length : 0, ribbons: ribbons.length };
       }
@@ -2331,10 +2463,11 @@
     var wind = NS.art.createWindField({ baseMean: 10, surgeMax: 160, sustainedMax: 240 });
     var weather = NS.art.createWeatherSystem('winter');
     var sky = createSkySystem();
-    var trees = [], crystals = [], dust = [], bokeh = [], stars = [], shakePuffs = [], ribbons = [], snowPile = [], breathPuffs = [];
+    var trees = [], crystals = [], dust = [], bokeh = [], stars = [], shakePuffs = [], ribbons = [], snowPile = [], breathPuffs = [], emoteBubbles = [];
     var drawList = [], scarfNodes = [];
     var frostLevel = 0.55, blizzardIntensity = 0, prevPhase = 'snow';
-    var shakeTimer = 7, shakeAmt = 0, happyTimer = 0, blinkTimer = 3.5, blinkAmt = 0, breathTimer = 2.6, snowmanX = 0, lastState = null;
+    var shakeTimer = 7, shakeAmt = 0, happyTimer = 0, wakeTimer = 0, sleepZTimer = 1.2, snowmanSleeping = false;
+    var blinkTimer = 3.5, blinkAmt = 0, breathTimer = 2.6, snowmanX = 0, lastState = null;
 
     function winterItemFactory(t, depth, tip) {
       return { t: t, side: Math.random() < 0.5 ? -1 : 1, off: rand(0.4, 1.1), kind: tip ? 'berry' : 'crystal', sc: rand(0.45, 0.75), ph: rand(0, TAU) };
@@ -2406,8 +2539,9 @@
       frostLevel = 0.55;
       blizzardIntensity = 0;
       wind.setSustained(0);
-      shakeTimer = rand(6, 11); shakeAmt = 0; happyTimer = 0; blinkTimer = rand(2.5, 5.5); blinkAmt = 0; breathTimer = rand(2.0, 4.5);
-      shakePuffs = []; ribbons = []; breathPuffs = [];
+      shakeTimer = rand(6, 11); shakeAmt = 0; happyTimer = 0; wakeTimer = 0; sleepZTimer = 0.35; snowmanSleeping = false;
+      blinkTimer = rand(2.5, 5.5); blinkAmt = 0; breathTimer = rand(2.0, 4.5);
+      shakePuffs = []; ribbons = []; breathPuffs = []; emoteBubbles = [];
       // 初始输入框微雪堆积（借鉴 greywen/web-weather SnowPile，限高 <= 11px 绝不挡字）
       snowPile = [];
       for (var sp0 = 0; sp0 < 22; sp0++) {
@@ -2569,30 +2703,47 @@
         if (ribbons[ri].x - ribbons[ri].len > s.right + 60) ribbons.splice(ri, 1);
       }
 
-      // 雪人偶发抖雪、眨眼、开心笑眼、呵气白雾 + 绳索红围巾物理
+      // 雪人昼夜作息（夜晚安睡飘 zZ、清晨呵气、偶发抖雪、眨眼与笑眼 + 绳索红围巾物理）
+      snowmanSleeping = dn.nightness > 0.62 && wakeTimer <= 0 && happyTimer <= 0 && blizzardIntensity < 0.55;
       if (!rm) {
-        shakeTimer -= dt;
-        if (shakeTimer <= 0) {
-          shakeAmt = 1.0; happyTimer = Math.max(happyTimer, 1.4); shakeTimer = rand(7, 13);
-          for (var sp = 0; sp < 8; sp++) {
-            shakePuffs.push({ x: snowmanX + rand(-18, 18), y: s.bottom - rand(76, 98), vx: rand(-42, 42), vy: rand(-46, -14), r: rand(1.6, 3.2), life: rand(0.5, 0.9), maxLife: 0.9 });
-          }
-        }
-        shakeAmt = Math.max(0, shakeAmt - dt * 2.2);
+        wakeTimer = Math.max(0, wakeTimer - dt);
         happyTimer = Math.max(0, happyTimer - dt);
-        blinkTimer -= dt;
-        if (blinkTimer <= 0) { blinkAmt = 1.0; blinkTimer = rand(2.8, 6.2); }
-        if (blinkAmt > 0) blinkAmt = Math.max(0, blinkAmt - dt * 6.5);
-        breathTimer -= dt;
-        if (breathTimer <= 0 && breathPuffs.length < 6) {
-          breathPuffs.push({ x: snowmanX - 5, y: s.bottom - 62, vx: rand(-8, 12), vy: rand(-16, -10), r: rand(2.5, 4.2), life: 1.4, max: 1.4 });
-          breathTimer = rand(3.2, 6.0);
+        shakeAmt = Math.max(0, shakeAmt - dt * 2.2);
+        if (snowmanSleeping) {
+          sleepZTimer -= dt;
+          if (sleepZTimer <= 0 && emoteBubbles.length < 6) {
+            emoteBubbles.push({ text: Math.random() < 0.5 ? 'z' : 'Z', x: snowmanX + rand(12, 22), y: s.bottom - 94, vx: rand(6, 14), vy: rand(-24, -18), life: 2.2, max: 2.2, sz: Math.random() < 0.5 ? 11 : 14, col: '#dceaff' });
+            sleepZTimer = rand(1.15, 1.8);
+          }
+        } else {
+          shakeTimer -= dt;
+          if (shakeTimer <= 0) {
+            shakeAmt = 1.0; happyTimer = Math.max(happyTimer, 1.4); shakeTimer = rand(7, 13);
+            for (var sp = 0; sp < 8; sp++) {
+              shakePuffs.push({ x: snowmanX + rand(-18, 18), y: s.bottom - rand(76, 98), vx: rand(-42, 42), vy: rand(-46, -14), r: rand(1.6, 3.2), life: rand(0.5, 0.9), maxLife: 0.9 });
+            }
+          }
+          blinkTimer -= dt;
+          if (blinkTimer <= 0) { blinkAmt = 1.0; blinkTimer = rand(2.8, 6.2); }
+          if (blinkAmt > 0) blinkAmt = Math.max(0, blinkAmt - dt * 6.5);
+          breathTimer -= dt * (dn.dawnness > 0.35 ? 1.6 : 1.0);
+          if (breathTimer <= 0 && breathPuffs.length < 6) {
+            breathPuffs.push({ x: snowmanX - 5, y: s.bottom - 62, vx: rand(-8, 12), vy: rand(-16, -10), r: rand(2.5, 4.2), life: 1.4, max: 1.4 });
+            breathTimer = rand(3.2, 6.0);
+          }
         }
       }
       for (var bp = breathPuffs.length - 1; bp >= 0; bp--) {
         var bfP = breathPuffs[bp];
         bfP.x += (bfP.vx + wind.state.base * 0.22) * dt; bfP.y += bfP.vy * dt; bfP.r += dt * 3.8; bfP.life -= dt;
         if (bfP.life <= 0) breathPuffs.splice(bp, 1);
+      }
+      for (var eb = emoteBubbles.length - 1; eb >= 0; eb--) {
+        var em = emoteBubbles[eb];
+        em.x += (em.vx + Math.sin(st.time * 3 + eb) * 8) * dt;
+        em.y += em.vy * dt;
+        em.life -= dt;
+        if (em.life <= 0) emoteBubbles.splice(eb, 1);
       }
       for (var q = shakePuffs.length - 1; q >= 0; q--) {
         var pf = shakePuffs[q];
@@ -2724,27 +2875,33 @@
 
       drawComposerSnowRim(ctx, st, pal);
 
-      // 灵动动漫小雪人（眨眼、笑眼 ^ ^、挥手打招呼、寒冬白雾呵气 + 绳索物理红围巾）
+      // 灵动动漫小雪人（夜晚歪头熟睡飘 zZ、白天眨眼/笑眼 ^ ^/寒冬呵气 + 绳索物理红围巾）
       var bodySp = st.bank.get('snowmanBody');
-      var sway = st.reducedMotion ? 0 : (Math.sin(st.time * 1.2) * 0.025 + Math.sin(st.time * 36) * 0.09 * shakeAmt);
+      var baseSway = snowmanSleeping
+        ? (0.075 + Math.sin(st.time * 0.85) * 0.014)
+        : (Math.sin(st.time * 1.2) * 0.025 + Math.sin(st.time * 36) * 0.09 * shakeAmt);
+      var sway = st.reducedMotion ? (snowmanSleeping ? 0.07 : 0) : baseSway;
       var sc = 0.92;
       ctx.save();
       ctx.translate(snowmanX, s.bottom - 2);
       ctx.rotate(sway);
       drawSprite(ctx, bodySp, 0, 0, sc, sc, 0, 0.96);
-      // 开心笑眼或眨眼动画叠加层（对齐雪人双眼坐标）
-      if (happyTimer > 0.05 || blinkAmt > 0.35) {
+      // 睡眠闭眼 ︶ ︶ / 开心笑眼 ^ ^ / 眨眼动画叠加层
+      if (snowmanSleeping || happyTimer > 0.05 || blinkAmt > 0.35) {
         ctx.save();
         ctx.scale(sc, sc);
-        // 轻微覆盖原圆眼，绘出弯弯笑眼 ^ ^ 或柔和闭眼
         ctx.fillStyle = pal.snowBodyTop || '#f4f9ff';
-        ctx.beginPath(); ctx.arc(-9, -69, 4.2, 0, TAU); ctx.arc(9, -69, 4.2, 0, TAU); ctx.fill();
+        ctx.beginPath(); ctx.arc(-9, -69, 4.3, 0, TAU); ctx.arc(9, -69, 4.3, 0, TAU); ctx.fill();
         ctx.strokeStyle = '#2d3a52'; ctx.lineWidth = 2.0; ctx.lineCap = 'round';
         ctx.beginPath();
         if (happyTimer > 0.05) {
           ctx.arc(-9, -67.5, 3.6, Math.PI * 1.15, Math.PI * 1.85);
           ctx.moveTo(5.6, -68.8);
           ctx.arc(9, -67.5, 3.6, Math.PI * 1.15, Math.PI * 1.85);
+        } else if (snowmanSleeping) {
+          ctx.arc(-9, -70.5, 3.4, Math.PI * 0.15, Math.PI * 0.85);
+          ctx.moveTo(12.2, -69.2);
+          ctx.arc(9, -70.5, 3.4, Math.PI * 0.15, Math.PI * 0.85);
         } else {
           ctx.moveTo(-12, -69); ctx.lineTo(-6, -69);
           ctx.moveTo(6, -69); ctx.lineTo(12, -69);
@@ -2753,6 +2910,21 @@
         ctx.restore();
       }
       ctx.restore();
+      // 睡眠 zZ / 被吵醒 ? / 开心 ♥ 浮动表情气泡
+      if (emoteBubbles.length) {
+        ctx.save();
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (var eb = 0; eb < emoteBubbles.length; eb++) {
+          var em = emoteBubbles[eb];
+          var ea = Math.sin((em.life / em.max) * Math.PI) * (isDark ? 0.92 : 0.85);
+          ctx.globalAlpha = ea;
+          ctx.font = '600 ' + em.sz + 'px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
+          ctx.fillStyle = isDark ? em.col : (em.text === '♥' ? '#e87898' : '#5878a8');
+          if (typeof ctx.fillText === 'function') ctx.fillText(em.text, em.x, em.y);
+        }
+        ctx.restore();
+      }
       // 冬日寒气小团白雾
       if (breathPuffs.length) {
         ctx.save();
@@ -2855,6 +3027,31 @@
       }
     }
 
+    function onClick(x, y) {
+      if (!lastState || lastState.reducedMotion) return false;
+      if (sky.onClick(x, y, lastState)) return true;
+      var s = lastState.layout.stage;
+      // 点击小雪人：睡着时轻柔吵醒冒 ? 气泡，醒着时开心笑眼 ^ ^ + 撒雪粉 + 冒 ♥ 气泡
+      if (Math.hypot(x - snowmanX, y - (s.bottom - 56)) <= 58) {
+        shakeAmt = 1.0;
+        for (var sp = 0; sp < 12 && shakePuffs.length < 64; sp++) {
+          shakePuffs.push({ x: snowmanX + rand(-22, 22), y: s.bottom - rand(72, 102), vx: rand(-55, 55), vy: rand(-62, -18), r: rand(1.6, 3.2), life: rand(0.55, 0.95), maxLife: 0.95 });
+        }
+        if (snowmanSleeping) {
+          wakeTimer = 4.2;
+          snowmanSleeping = false;
+          blinkAmt = 1.0;
+          emoteBubbles.push({ text: '?', x: snowmanX + 16, y: s.bottom - 102, vx: rand(4, 10), vy: -22, life: 1.8, max: 1.8, sz: 15, col: '#ffe8b6' });
+        } else {
+          happyTimer = 2.4;
+          emoteBubbles.push({ text: '♥', x: snowmanX + 14, y: s.bottom - 102, vx: rand(-6, 10), vy: -24, life: 1.9, max: 1.9, sz: 14, col: '#ffb8ce' });
+        }
+        if (typeof lastState.onChime === 'function') lastState.onChime();
+        return true;
+      }
+      return false;
+    }
+
     function getAudioState() {
       return { rain: 0, wind: clamp(0.14 + blizzardIntensity * 0.86, 0, 1) };
     }
@@ -2869,7 +3066,7 @@
 
     return {
       init: init, resize: resize, update: update, renderBack: renderBack, renderFront: renderFront,
-      triggerEvent: triggerEvent, onTyping: onTyping, onSend: onSend, getAudioState: getAudioState,
+      triggerEvent: triggerEvent, onTyping: onTyping, onSend: onSend, onClick: onClick, getAudioState: getAudioState,
       getDebugState: function () {
         return {
           weatherPhase: weather.getPhase(),
@@ -2878,6 +3075,8 @@
           aurora: weather.values.aurora,
           snowPile: snowPile.length,
           shakePuffs: shakePuffs.length,
+          snowmanSleeping: snowmanSleeping,
+          emoteBubbles: emoteBubbles.length,
           snowmanX: snowmanX,
           crystals: crystals.length
         };

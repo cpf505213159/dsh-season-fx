@@ -464,6 +464,7 @@
       season: opts.season || 'auto',
       enabled: opts.enabled !== false,
       audio: !!opts.audio,
+      nightPreview: !!opts.nightPreview,
       theme: opts.theme === 'dark' ? 'dark' : 'light',
       expanded: false
     };
@@ -560,6 +561,25 @@
       })(PILL_ITEMS[i]);
     }
 
+    var timeBtn = doc.createElement('button');
+    timeBtn.setAttribute('type', 'button');
+    timeBtn.setAttribute('data-action', 'time');
+    var tms = timeBtn.style;
+    tms.border = '0';
+    tms.cursor = 'pointer';
+    tms.padding = '5px 7px';
+    tms.borderRadius = '999px';
+    tms.fontSize = '12px';
+    tms.lineHeight = '1';
+    tms.transition = 'background 0.2s ease, color 0.2s ease';
+    timeBtn.addEventListener('click', function (ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      state.nightPreview = !state.nightPreview;
+      if (typeof opts.onTimeToggle === 'function') opts.onTimeToggle(state.nightPreview);
+      applyStyles();
+    });
+    panel.appendChild(timeBtn);
+
     var audioBtn = doc.createElement('button');
     audioBtn.setAttribute('type', 'button');
     audioBtn.setAttribute('data-action', 'audio');
@@ -627,6 +647,15 @@
           ? '#ffffff'
           : (dark ? '#cbd5e6' : '#535b67');
       }
+
+      timeBtn.textContent = state.nightPreview ? '🌙' : '🕐';
+      timeBtn.setAttribute('title', state.nightPreview ? '当前预览夜景（雪人熟睡/萤火虫/流星），点击恢复真实时间' : '当前跟随真实时间，点击预览夜景');
+      timeBtn.style.background = state.nightPreview
+        ? (dark ? 'rgba(130, 178, 255, 0.24)' : 'rgba(43, 51, 64, 0.12)')
+        : 'transparent';
+      timeBtn.style.color = state.nightPreview
+        ? (dark ? '#e8f2ff' : '#2b3340')
+        : (dark ? '#9fb0c8' : '#737c89');
 
       audioBtn.textContent = state.audio ? '🔊' : '🔇';
       audioBtn.setAttribute('title', state.audio ? '关闭天气白噪音与雷声' : '开启轻柔天气白噪音与雷声');
@@ -729,6 +758,7 @@
         if (next.season !== undefined) state.season = next.season;
         if (next.enabled !== undefined) state.enabled = !!next.enabled;
         if (next.audio !== undefined) state.audio = !!next.audio;
+        if (next.nightPreview !== undefined) state.nightPreview = !!next.nightPreview;
         if (next.theme !== undefined) state.theme = next.theme === 'dark' ? 'dark' : 'light';
         applyStyles();
       },
