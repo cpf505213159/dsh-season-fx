@@ -3123,9 +3123,10 @@
       var w = Math.max(40, right - left), y = comp.top;
 
       ctx.save();
+      ctx.globalAlpha = 0.55;
       var glowG = ctx.createLinearGradient(0, y - 16, 0, y + 10);
       glowG.addColorStop(0, 'rgba(176,214,255,0)');
-      glowG.addColorStop(0.55, 'rgba(170,210,255,' + (0.11 * f) + ')');
+      glowG.addColorStop(0.55, 'rgba(170,210,255,' + (0.05 * f) + ')');
       glowG.addColorStop(1, 'rgba(170,210,255,0)');
       ctx.fillStyle = glowG;
       ctx.fillRect(comp.left, y - 16, comp.width, 26);
@@ -3134,7 +3135,7 @@
       drawSprite(ctx, frostSp, comp.left - 2, y - 3, 0.72, 0.72, 0, 0.5 * f);
       drawSprite(ctx, frostSp, comp.right + 2, y - 3, -0.72, 0.72, 0, 0.5 * f);
 
-      var ridgeH = 4.0 + 3.2 * f;
+      var ridgeH = 2.4 + 1.8 * f;
       ctx.beginPath(); ctx.moveTo(left, y + 1);
       var segs = 7;
       for (var i = 0; i < segs; i++) {
@@ -3157,7 +3158,7 @@
         for (var pi = 0; pi < snowPile.length; pi++) {
           var pf = snowPile[pi];
           var px = left + pf.tNorm * w;
-          var pr = Math.min(6.4, pf.r * pf.life);
+          var pr = Math.min(4.6, pf.r * pf.life * 0.9);
           ctx.moveTo(px - pr, y + 1);
           ctx.arc(px, y + 1, pr, Math.PI, 0);
         }

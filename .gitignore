@@ -7,3 +7,4 @@ Thumbs.db
 output/dom.html
 output/chrome.log
 output/v2-*.png
+dist/

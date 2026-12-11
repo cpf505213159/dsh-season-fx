@@ -546,8 +546,6 @@
     if (this._uiRects && now - this._uiRectMs < 220) return this._uiRects;
     this._uiRectMs = now;
     var list = [];
-    var comp = this.state.layout && this.state.layout.composer;
-    if (comp) list.push({ l: comp.left - 6, t: comp.top - 6, r: comp.right + 6, b: comp.bottom + 6, rad: Math.min(comp.radius || 14, 22) });
     var doc = global.document;
     if (doc && doc.querySelectorAll) {
       var sel = '[role="menu"],[role="dialog"],[role="listbox"],[role="tooltip"],[role="menuitem"],[data-radix-popper-content-wrapper]';
@@ -628,15 +626,25 @@
 
   Engine.prototype._maskUi = function (ctx) {
     var list = this._collectUiRects();
-    if (!list.length) return;
+    var comp = this.state.layout && this.state.layout.composer;
+    if (!list.length && !comp) return;
     ctx.save();
     ctx.globalCompositeOperation = 'destination-out';
-    ctx.fillStyle = '#000';
-    for (var i = 0; i < list.length; i++) {
-      var r = list[i];
-      var w = r.r - r.l, h = r.b - r.t;
-      if (w <= 0 || h <= 0) continue;
-      this._roundRectPath(ctx, r.l, r.t, w, h, r.rad || 10);
+    // 菜单/弹层/对话框：完全挖空，保证文字与交互不被遮挡
+    if (list.length) {
+      ctx.fillStyle = '#000';
+      for (var i = 0; i < list.length; i++) {
+        var r = list[i];
+        var w = r.r - r.l, h = r.b - r.t;
+        if (w <= 0 || h <= 0) continue;
+        this._roundRectPath(ctx, r.l, r.t, w, h, r.rad || 10);
+        ctx.fill();
+      }
+    }
+    // 输入框：只做“柔和减淡”(保留约 55% 氛围)，不再整块挖空，既能看到花瓣/雪花又不糊字
+    if (comp) {
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      this._roundRectPath(ctx, comp.left, comp.top, comp.width, comp.height, Math.min(comp.radius || 14, 22));
       ctx.fill();
     }
     ctx.restore();
