@@ -1966,55 +1966,123 @@
       };
     }
 
-    function addRipple(x, y, maxR, countSplash) {
-      if (ripples.length > 52) ripples.shift();
-      ripples.push({ x: x, y: y, r: 1.8, maxR: maxR || rand(10, 22), a: 0.74 });
-      var ns = countSplash || 2;
-      for (var i = 0; i < ns && splashes.length < 48; i++) {
-        splashes.push({ x: x, y: y, vx: rand(-42, 42), vy: rand(-82, -32), life: rand(0.18, 0.36), maxLife: 0.36 });
+    function addRipple(x, y, maxR, countSplash, isPond) {
+      if (ripples.length > 68) ripples.shift();
+      var pond = !!isPond;
+      ripples.push({
+        x: x, y: y, r: 2.2,
+        maxR: maxR || (pond ? rand(20, 36) : rand(11, 22)),
+        a: pond ? 0.94 : 0.78,
+        pond: pond
+      });
+      var ns = countSplash || (pond ? 3 : 2);
+      for (var i = 0; i < ns && splashes.length < 60; i++) {
+        splashes.push({ x: x, y: y, vx: rand(-48, 48), vy: rand(-92, -36), life: rand(0.20, 0.38), maxLife: 0.38 });
       }
     }
 
+    function buildFractalBolt(x0, y0, x1, y1, jitter, depth) {
+      var pts = [[x0, y0], [x1, y1]];
+      var j = jitter;
+      for (var d = 0; d < depth; d++) {
+        var next = [pts[0]];
+        for (var i = 0; i < pts.length - 1; i++) {
+          var a = pts[i], b = pts[i + 1];
+          var mx = (a[0] + b[0]) * 0.5, my = (a[1] + b[1]) * 0.5;
+          var dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1;
+          var off = rand(-j, j);
+          next.push([mx - (dy / len) * off, my + (dx / len) * off]);
+          next.push(b);
+        }
+        pts = next;
+        j *= 0.54;
+      }
+      return pts;
+    }
+
     function spawnLightning(s, customX) {
-      // 在左上或右上留白天空区生成淡雅二次元多叉闪电（手动点乌云引雷时从点击位置劈下）
+      // 4 种二次元风格分形闪电随机轮换：主干分叉巨雷 / 云间横穿游龙 / 双生雷弧 / 远空紫白细电
       var hasCustom = typeof customX === 'number' && isFinite(customX);
       var onLeft = hasCustom ? (customX < s.left + s.width * 0.5) : (Math.random() < 0.5);
-      var margin = Math.min(270, s.width * 0.23);
-      var x = hasCustom
-        ? clamp(customX, s.left + 26, s.right - 26)
-        : (onLeft ? rand(s.left + 44, s.left + margin) : rand(s.right - margin, s.right - 44));
-      var y = s.top;
-      var mainPts = [[x, y]];
+      var margin = Math.min(280, s.width * 0.24);
+      var styles = hasCustom ? ['fork', 'twin', 'violet'] : ['fork', 'spider', 'twin', 'violet'];
+      var style = styles[(lightningStrikes + ((Math.random() * styles.length) | 0)) % styles.length];
+      var tints = [
+        { outer: '140, 186, 255', mid: '188, 224, 255', core: '#f6fcff', flash: '218, 238, 255' },
+        { outer: '166, 152, 255', mid: '212, 198, 255', core: '#faf4ff', flash: '226, 214, 255' },
+        { outer: '126, 208, 255', mid: '186, 240, 255', core: '#ffffff', flash: '214, 244, 255' }
+      ];
+      var tint = style === 'violet' ? tints[1] : tints[(Math.random() * tints.length) | 0];
+      var bolts = [];
       var branches = [];
-      var targetY = s.top + rand(s.height * 0.36, s.height * 0.58);
-      var minX = hasCustom ? Math.max(s.left + 16, x - 95) : (onLeft ? s.left + 16 : s.right - margin - 36);
-      var maxX = hasCustom ? Math.min(s.right - 16, x + 95) : (onLeft ? s.left + margin + 36 : s.right - 16);
-      while (y < targetY) {
-        y += rand(20, 42);
-        x = clamp(x + rand(-28, 28), minX, maxX);
-        mainPts.push([x, y]);
-        if (branches.length < 4 && y > s.top + 48 && Math.random() < 0.48) {
-          var bx = x, by = y, bPts = [[bx, by]];
-          var bDir = Math.random() < 0.5 ? -1 : 1;
-          var segs = 3 + ((Math.random() * 2) | 0);
-          var minBX = hasCustom ? Math.max(s.left + 12, minX - 24) : (onLeft ? s.left + 12 : s.right - margin - 40);
-          var maxBX = hasCustom ? Math.min(s.right - 12, maxX + 24) : (onLeft ? s.left + margin + 40 : s.right - 12);
-          for (var k = 0; k < segs; k++) {
-            bx = clamp(bx + bDir * rand(14, 30) + rand(-6, 6), minBX, maxBX);
-            by += rand(16, 32);
-            bPts.push([bx, by]);
-            // 偶发三级细叉
-            if (k === 1 && branches.length < 4 && Math.random() < 0.42) {
-              var tx1 = clamp(bx - bDir * rand(10, 20), minBX, maxBX);
-              var tx2 = clamp(bx - bDir * rand(16, 28), minBX, maxBX);
-              branches.push([[bx, by], [tx1, by + rand(14, 24)], [tx2, by + rand(26, 40)]]);
-            }
+      var sparks = [];
+      var originX, originY;
+
+      if (style === 'spider') {
+        // 云间横穿游龙电弧（沿顶部暗云层横向撕裂，并垂下细小电须）
+        var sx = onLeft ? rand(s.left + 28, s.left + s.width * 0.22) : rand(s.right - s.width * 0.22, s.right - 28);
+        var sy = s.top + rand(18, 62);
+        var ex = onLeft ? (sx + rand(s.width * 0.26, s.width * 0.44)) : (sx - rand(s.width * 0.26, s.width * 0.44));
+        var ey = s.top + rand(48, Math.min(165, s.height * 0.22));
+        originX = sx; originY = sy;
+        var mainS = buildFractalBolt(sx, sy, ex, ey, 34, 4);
+        bolts.push({ pts: mainS, w: 3.0 });
+        for (var si = 2; si < mainS.length - 2; si += 3) {
+          if (Math.random() < 0.65 && branches.length < 6) {
+            var bp = mainS[si];
+            var bEndX = bp[0] + rand(-65, 65);
+            var bEndY = bp[1] + rand(45, 115);
+            branches.push({ pts: buildFractalBolt(bp[0], bp[1], bEndX, bEndY, 16, 3), w: 1.4 });
+            sparks.push({ x: bp[0], y: bp[1], r: rand(2.2, 4.2) });
           }
-          branches.push(bPts);
+        }
+      } else {
+        // 纵向 / 斜向分形闪电（fork / twin / violet）
+        originX = hasCustom
+          ? clamp(customX, s.left + 26, s.right - 26)
+          : (onLeft ? rand(s.left + 44, s.left + margin) : rand(s.right - margin, s.right - 44));
+        originY = s.top + rand(0, 14);
+        var endX = clamp(originX + rand(-110, 110), s.left + 20, s.right - 20);
+        var endY = s.top + rand(s.height * 0.36, s.height * 0.62);
+        var mainBolt = buildFractalBolt(originX, originY, endX, endY, style === 'violet' ? 38 : 32, 4);
+        bolts.push({ pts: mainBolt, w: style === 'violet' ? 2.4 : 3.6 });
+
+        if (style === 'twin') {
+          var twinBolt = buildFractalBolt(originX + rand(-24, 24), originY, endX + rand(-55, 55), endY * rand(0.82, 1.04), 30, 4);
+          bolts.push({ pts: twinBolt, w: 2.3 });
+        }
+        // 沿主干分形生长二级与三级细叉 + 分叉节点电弧星点
+        for (var bi = 2; bi < mainBolt.length - 3; bi += 2) {
+          if (branches.length >= 6 || Math.random() > 0.52) continue;
+          var p0 = mainBolt[bi];
+          var dirB = Math.random() < 0.5 ? -1 : 1;
+          var bLen = rand(55, 125);
+          var bEx = clamp(p0[0] + dirB * rand(32, 92), s.left + 14, s.right - 14);
+          var bEy = p0[1] + bLen * rand(0.65, 1.05);
+          var sub = buildFractalBolt(p0[0], p0[1], bEx, bEy, 15, 3);
+          branches.push({ pts: sub, w: 1.55 });
+          sparks.push({ x: p0[0], y: p0[1], r: rand(2.2, 4.0) });
+          if (branches.length < 7 && sub.length > 3 && Math.random() < 0.5) {
+            var sp0 = sub[(sub.length / 2) | 0];
+            branches.push({ pts: buildFractalBolt(sp0[0], sp0[1], sp0[0] - dirB * rand(22, 46), sp0[1] + rand(28, 56), 9, 2), w: 0.9 });
+          }
         }
       }
-      lightning = { main: mainPts, branches: branches, life: 0.68, max: 0.68 };
-      flashAlpha = 0.28; // 暗云衬托下的柔和瞬闪，明暗张力更鲜明
+
+      lightning = {
+        style: style,
+        tint: tint,
+        originX: originX,
+        originY: originY,
+        main: bolts[0].pts,
+        bolts: bolts,
+        branches: branches,
+        sparks: sparks,
+        triPulse: Math.random() < 0.45,
+        life: 0.72,
+        max: 0.72
+      };
+      flashAlpha = style === 'violet' ? 0.24 : 0.30;
       lightningStrikes++;
       if (frog) {
         frog.startle = 1.0;
@@ -2105,8 +2173,8 @@
         rainIntensity = 0.88; stormIntensity = 0;
         wind.setSustained(0.24);
         for (var i = 0; i < 6; i++) {
-          if (comp) addRipple(rand(comp.left + 20, comp.right - 20), comp.top + 1, rand(10, 18), 2);
-          addRipple(rand(s.left + 40, s.right - 40), s.bottom - 6, rand(12, 22), 2);
+          if (comp) addRipple(rand(comp.left + 20, comp.right - 20), comp.top + 1, rand(10, 18), 2, false);
+          addRipple(rand(s.left + 32, s.right - 32), rand(s.bottom - 38, s.bottom - 5), rand(22, 36), 3, true);
         }
       } else if (name === 'storm') {
         weather.forceState('storm', true);
@@ -2116,9 +2184,9 @@
         wind.triggerSurge(1.0, s.width);
         spawnLightning(s);
         lightningTimer = rand(1.8, 3.4);
-        for (var k = 0; k < 8; k++) {
-          if (comp) addRipple(rand(comp.left + 16, comp.right - 16), comp.top + 1, rand(12, 22), 3);
-          addRipple(rand(s.left + 30, s.right - 30), s.bottom - 6, rand(14, 24), 3);
+        for (var k = 0; k < 10; k++) {
+          if (comp) addRipple(rand(comp.left + 16, comp.right - 16), comp.top + 1, rand(12, 22), 3, false);
+          addRipple(rand(s.left + 26, s.right - 26), rand(s.bottom - 40, s.bottom - 5), rand(24, 40), 4, true);
         }
       } else if (name === 'after_rain' || name === 'rainbow') {
         weather.forceState('after_rain', true);
@@ -2269,7 +2337,9 @@
             continue;
           }
           if (rd.y >= s.bottom - 4) {
-            if (Math.random() < (0.42 + stormIntensity * 0.25)) addRipple(rd.x, s.bottom - 5, rand(11, 22), stormIntensity > 0.4 ? 3 : 2);
+            if (Math.random() < (0.72 + stormIntensity * 0.24)) {
+              addRipple(rd.x, rand(s.bottom - 38, s.bottom - 4), rand(20, 38), stormIntensity > 0.4 ? 4 : 3, true);
+            }
             rainDrops[i] = spawnDrop(s, false);
           } else if (rd.x < s.left - 80) {
             rainDrops[i] = spawnDrop(s, false);
@@ -2277,9 +2347,15 @@
         }
       }
 
+      // 雨天底部池塘持续雨滴波纹（确保整个池塘水面随时可见清晰灵动的同心雨环）
+      if (!rm && rainIntensity > 0.12 && Math.random() < dt * (6.0 + stormIntensity * 7.5)) {
+        addRipple(rand(s.left + 20, s.right - 20), rand(s.bottom - 44, s.bottom - 4), rand(24, 44), stormIntensity > 0.4 ? 3 : 2, true);
+      }
+
       for (var r = ripples.length - 1; r >= 0; r--) {
-        ripples[r].r += dt * (36 + stormIntensity * 14);
-        ripples[r].a -= dt * 1.4;
+        var isP = ripples[r].pond;
+        ripples[r].r += dt * ((isP ? 28 : 36) + stormIntensity * 12);
+        ripples[r].a -= dt * (isP ? 0.85 : 1.35);
         if (ripples[r].a <= 0 || ripples[r].r >= ripples[r].maxR) ripples.splice(r, 1);
       }
       for (var sp = splashes.length - 1; sp >= 0; sp--) {
@@ -2461,45 +2537,69 @@
         ctx.fillRect(s.left, s.top, s.width, s.height * 0.55);
       }
 
-      // 雷暴雨柔光云闪 + 二次元分叉闪电（仅出现在左上/右上天空留白）
+      // 雷暴雨柔光云闪 + 多形态二次元分形渐细闪电（主干分叉/云间游龙/双生雷弧/远空紫电）
       if (flashAlpha > 0.005) {
+        var fCol = (lightning && lightning.tint) ? lightning.tint.flash : '220, 234, 255';
         ctx.save();
         var fg = ctx.createLinearGradient(0, s.top, 0, s.top + s.height * 0.58);
-        fg.addColorStop(0, 'rgba(220, 234, 255, ' + flashAlpha + ')');
-        fg.addColorStop(0.55, 'rgba(220, 234, 255, ' + (flashAlpha * 0.42) + ')');
-        fg.addColorStop(1, 'rgba(220, 234, 255, 0)');
+        fg.addColorStop(0, 'rgba(' + fCol + ', ' + flashAlpha + ')');
+        fg.addColorStop(0.55, 'rgba(' + fCol + ', ' + (flashAlpha * 0.42) + ')');
+        fg.addColorStop(1, 'rgba(' + fCol + ', 0)');
         ctx.fillStyle = fg;
         ctx.fillRect(s.left, s.top, s.width, s.height * 0.58);
-        if (lightning && lightning.main && lightning.main.length) {
-          var lx = lightning.main[0][0], ly = s.top + 10, lr = Math.max(s.width * 0.28, 220);
+        if (lightning) {
+          var lx = lightning.originX, ly = lightning.originY + 10, lr = Math.max(s.width * 0.30, 240);
           var frg = ctx.createRadialGradient(lx, ly, 0, lx, ly, lr);
-          frg.addColorStop(0, 'rgba(232, 244, 255, ' + (flashAlpha * 1.15) + ')');
-          frg.addColorStop(0.5, 'rgba(216, 232, 255, ' + (flashAlpha * 0.4) + ')');
-          frg.addColorStop(1, 'rgba(216, 232, 255, 0)');
+          frg.addColorStop(0, 'rgba(' + fCol + ', ' + (flashAlpha * 1.25) + ')');
+          frg.addColorStop(0.5, 'rgba(' + fCol + ', ' + (flashAlpha * 0.42) + ')');
+          frg.addColorStop(1, 'rgba(' + fCol + ', 0)');
           ctx.fillStyle = frg;
-          ctx.fillRect(s.left, s.top, s.width, Math.min(s.height, lr + 20));
+          ctx.fillRect(s.left, s.top, s.width, Math.min(s.height, lr + 24));
         }
         ctx.restore();
       }
       if (lightning) {
         var lk = lightning.life / lightning.max;
-        // 双脉冲自然闪烁曲线（主闪 → 微暗 → 二次电弧复亮 → 淡出）
-        var flicker = lk > 0.72 ? 1.0 : (lk > 0.56 ? 0.28 : (lk > 0.38 ? 0.92 : lk / 0.38));
+        var flicker = lightning.triPulse
+          ? (lk > 0.78 ? 1.0 : lk > 0.66 ? 0.22 : lk > 0.52 ? 0.94 : lk > 0.40 ? 0.25 : lk > 0.26 ? 0.80 : lk / 0.26)
+          : (lk > 0.72 ? 1.0 : lk > 0.56 ? 0.26 : lk > 0.38 ? 0.92 : lk / 0.38);
+        var lt = lightning.tint;
         ctx.save();
         ctx.globalAlpha *= flicker;
         ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-        function strokeBolt(pts, wOuter, wMid, wCore) {
-          ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
-          for (var i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
-          ctx.strokeStyle = isDark ? 'rgba(148, 178, 255, 0.24)' : 'rgba(128, 158, 232, 0.26)';
-          ctx.lineWidth = wOuter; ctx.stroke();
-          ctx.strokeStyle = pal.lightningGlow;
-          ctx.lineWidth = wMid; ctx.stroke();
-          ctx.strokeStyle = isDark ? '#ffffff' : pal.lightning;
-          ctx.lineWidth = wCore; ctx.stroke();
+        // 破云起电光团
+        var orgG = ctx.createRadialGradient(lightning.originX, lightning.originY, 2, lightning.originX, lightning.originY, 64);
+        orgG.addColorStop(0, 'rgba(255,255,255,0.82)');
+        orgG.addColorStop(0.4, 'rgba(' + lt.mid + ',0.38)');
+        orgG.addColorStop(1, 'rgba(' + lt.outer + ',0)');
+        ctx.fillStyle = orgG;
+        ctx.beginPath(); ctx.arc(lightning.originX, lightning.originY, 64, 0, TAU); ctx.fill();
+
+        function strokeTaperedBolt(pts, baseW) {
+          var segs = pts.length - 1;
+          for (var i = 0; i < segs; i++) {
+            var taper = 1 - (i / Math.max(1, segs)) * 0.68;
+            var wC = Math.max(0.75, baseW * taper);
+            ctx.beginPath(); ctx.moveTo(pts[i][0], pts[i][1]); ctx.lineTo(pts[i + 1][0], pts[i + 1][1]);
+            ctx.strokeStyle = 'rgba(' + lt.outer + ',' + (isDark ? 0.26 : 0.28) + ')';
+            ctx.lineWidth = wC * 4.6; ctx.stroke();
+            ctx.strokeStyle = 'rgba(' + lt.mid + ',0.68)';
+            ctx.lineWidth = wC * 2.1; ctx.stroke();
+            ctx.strokeStyle = lt.core;
+            ctx.lineWidth = wC; ctx.stroke();
+          }
         }
-        strokeBolt(lightning.main, 13.0, 5.5, 2.2);
-        for (var bi = 0; bi < lightning.branches.length; bi++) strokeBolt(lightning.branches[bi], 7.0, 3.2, 1.15);
+        for (var miB = 0; miB < lightning.bolts.length; miB++) {
+          strokeTaperedBolt(lightning.bolts[miB].pts, lightning.bolts[miB].w);
+        }
+        for (var bi = 0; bi < lightning.branches.length; bi++) {
+          strokeTaperedBolt(lightning.branches[bi].pts, lightning.branches[bi].w);
+        }
+        // 分叉节点电弧闪耀星点
+        for (var spL = 0; spL < lightning.sparks.length; spL++) {
+          var sk = lightning.sparks[spL];
+          drawFourPointStar(ctx, sk.x, sk.y, sk.r * 2.4, lt.core, 0.85);
+        }
         ctx.restore();
       }
 
@@ -2712,20 +2812,31 @@
         ctx.restore();
       }
 
-      // 同心涟漪与溅射水珠
+      // 双环同心池塘水波涟漪 + 高光水花（池塘波纹层次更清晰灵动）
       ctx.save();
       var baseA = ctx.globalAlpha;
       for (var r = 0; r < ripples.length; r++) {
         var rp = ripples[r];
-        ctx.globalAlpha = baseA * clamp(rp.a, 0, 1);
-        ctx.strokeStyle = pal.ripple; ctx.lineWidth = 1.05;
-        ctx.beginPath(); ctx.ellipse(rp.x, rp.y, rp.r, rp.r * 0.32, 0, 0, TAU); ctx.stroke();
+        var alphaR = clamp(rp.a, 0, 1);
+        ctx.globalAlpha = baseA * alphaR;
+        ctx.strokeStyle = rp.pond
+          ? (isDark ? 'rgba(198, 242, 255, 0.88)' : 'rgba(78, 162, 220, 0.82)')
+          : pal.ripple;
+        ctx.lineWidth = rp.pond ? 1.9 : 1.15;
+        ctx.beginPath(); ctx.ellipse(rp.x, rp.y, rp.r, rp.r * 0.34, 0, 0, TAU); ctx.stroke();
+        // 池塘波纹增加第二道跟随内环与柔白高光弧
+        if (rp.pond && rp.r > 6.5) {
+          ctx.globalAlpha = baseA * alphaR * 0.72;
+          ctx.strokeStyle = isDark ? 'rgba(238, 252, 255, 0.82)' : 'rgba(255, 255, 255, 0.92)';
+          ctx.lineWidth = 1.25;
+          ctx.beginPath(); ctx.ellipse(rp.x, rp.y, rp.r * 0.58, rp.r * 0.58 * 0.34, 0, 0, TAU); ctx.stroke();
+        }
       }
       for (var sp = 0; sp < splashes.length; sp++) {
         var sl = splashes[sp];
-        ctx.globalAlpha = baseA * clamp(sl.life / sl.maxLife, 0, 1) * 0.82;
+        ctx.globalAlpha = baseA * clamp(sl.life / sl.maxLife, 0, 1) * 0.88;
         ctx.fillStyle = pal.droplet;
-        ctx.beginPath(); ctx.arc(sl.x, sl.y, 1.5, 0, TAU); ctx.fill();
+        ctx.beginPath(); ctx.arc(sl.x, sl.y, 1.75, 0, TAU); ctx.fill();
       }
       ctx.restore();
 
