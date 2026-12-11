@@ -25,6 +25,10 @@
 
 附加特性：自然舒缓的长时间气象周期（晴朗/静雪约 1~1.5 分钟，恶劣天气约 40~65 秒，平滑渐变）；右侧空白区悬浮磨砂胶囊（支持**自由拖拽记忆位置**，含 自动 / 春 / 夏 / 秋 / 冬 / `🕐🌙` 实时与夜景预览 / `🔇🔊` 纯 Web Audio 合成雨风雷声与轻鸣 / 隐藏）；全四季**输入框打字、发送与快速轻拂边缘微交互**（绝无鼠标粒子拖尾）；`prefers-reduced-motion` 自动降载、切后台自动暂停。
 
+## 目录结构说明
+- **仓库根目录** = 发布/打包清单（`package.json` 的 `files` 指向 `dsh-season-fx/lib/...`、`main` 指向内层），仅供整包发布或 `dsh plugin add link:<仓库根>` 使用。
+- **`dsh-season-fx/`** = 可直接安装的插件目录（`main: lib/index.js`，自带 `cordis.patch.yml`）——真正装进 `~/.dsh/profiles/web/node_modules/` 的是它，两处版本号保持一致。
+
 ## 文件结构
 - `dsh-season-fx/lib/art.js` —— 双主题动漫水彩配色与 `Path2D` 同步离屏 HiDPI 精灵缓存库
 - `dsh-season-fx/lib/dom.js` —— `LayoutAnchor`（输入框/侧边栏/挂件避让）、`ThemeDetector` 与零 `<style>` 注入的 `ControlPill`

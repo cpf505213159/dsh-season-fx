@@ -10,8 +10,7 @@
     "lib/dom.js",
     "lib/scenes.js",
     "lib/season-fx.js",
-    "cordis.patch.yml",
-    "README.md"
+    "cordis.patch.yml"
   ],
   "keywords": [
     "deepseek",
