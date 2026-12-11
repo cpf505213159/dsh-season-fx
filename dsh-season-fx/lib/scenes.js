@@ -712,6 +712,89 @@
     ctx.restore();
   }
 
+  /* ---------- 底部极淡二次元远景画卷轮廓（贴底 0..64px，增添纵深感且绝不碰正文） ---------- */
+  function drawHorizonVista(ctx, st, season, isDark, dn) {
+    var s = st.layout.stage;
+    var baseY = s.bottom;
+    ctx.save();
+    if (season === 'summer') {
+      // 夏日底部柔和荷塘水面微光带（入夜倒映月光波纹）
+      var h = 54;
+      var wg = ctx.createLinearGradient(0, baseY - h, 0, baseY);
+      wg.addColorStop(0, 'rgba(130,206,226,0)');
+      wg.addColorStop(0.55, isDark ? 'rgba(68,124,158,0.12)' : 'rgba(134,208,228,0.12)');
+      wg.addColorStop(1, isDark ? 'rgba(54,108,144,0.20)' : 'rgba(116,196,218,0.18)');
+      ctx.fillStyle = wg;
+      ctx.fillRect(s.left, baseY - h, s.width, h);
+      // 柔和横向水面反光细丝
+      ctx.strokeStyle = isDark ? 'rgba(196,238,255,0.16)' : 'rgba(255,255,255,0.42)';
+      ctx.lineWidth = 1.1; ctx.lineCap = 'round';
+      for (var wi = 0; wi < 7; wi++) {
+        var wy = baseY - 10 - wi * 5.5;
+        var wx = s.left + ((wi * 197 + 60) % Math.max(120, s.width - 120));
+        var wShift = st.reducedMotion ? 0 : Math.sin(st.time * 0.9 + wi * 1.4) * 14;
+        var wLen = 26 + (wi % 3) * 18;
+        ctx.beginPath(); ctx.moveTo(wx + wShift, wy); ctx.lineTo(wx + wShift + wLen, wy); ctx.stroke();
+      }
+      // 入夜时水面柔和月光倒影柱
+      if (dn.moonAlpha > 0.25) {
+        var rx = s.right - clamp(s.width * 0.14, 96, 190);
+        ctx.strokeStyle = 'rgba(255,244,206,' + (dn.moonAlpha * (isDark ? 0.22 : 0.16)) + ')';
+        ctx.lineWidth = 1.6;
+        for (var mi = 0; mi < 5; mi++) {
+          var my = baseY - 8 - mi * 7.5;
+          var mw = 28 - mi * 3.5;
+          var ms = st.reducedMotion ? 0 : Math.sin(st.time * 1.8 + mi) * 5;
+          ctx.beginPath(); ctx.moveTo(rx - mw + ms, my); ctx.lineTo(rx + mw + ms, my); ctx.stroke();
+        }
+      }
+    } else {
+      // 春远山 / 秋暖雾山 / 冬远景雪丘（两层平滑水彩弧线剪影）
+      var colFar, colNear;
+      if (season === 'spring') {
+        colFar = isDark ? 'rgba(132,126,162,0.11)' : 'rgba(222,198,216,0.15)';
+        colNear = isDark ? 'rgba(98,136,124,0.14)' : 'rgba(176,216,192,0.16)';
+      } else if (season === 'autumn') {
+        var duskBoost = dn.duskness || 0;
+        colFar = isDark
+          ? 'rgba(146,112,118,' + (0.12 + duskBoost * 0.08) + ')'
+          : 'rgba(232,188,154,' + (0.15 + duskBoost * 0.08) + ')';
+        colNear = isDark
+          ? 'rgba(128,96,86,' + (0.15 + duskBoost * 0.08) + ')'
+          : 'rgba(218,166,126,' + (0.17 + duskBoost * 0.08) + ')';
+      } else {
+        colFar = isDark ? 'rgba(128,156,204,0.11)' : 'rgba(186,212,246,0.16)';
+        colNear = isDark ? 'rgba(164,196,238,0.14)' : 'rgba(224,238,255,0.26)';
+      }
+      var layers = [
+        { col: colFar, h: 52, amp: 20, freq: 1.4, ph: 0.4 },
+        { col: colNear, h: 32, amp: 14, freq: 2.1, ph: 2.0 }
+      ];
+      for (var li = 0; li < layers.length; li++) {
+        var ly = layers[li];
+        ctx.fillStyle = ly.col;
+        ctx.beginPath();
+        ctx.moveTo(s.left, baseY);
+        var steps = 8;
+        for (var k = 0; k <= steps; k++) {
+          var fx = k / steps;
+          var x = s.left + fx * s.width;
+          var edgeLift = 0.55 + 0.45 * Math.abs(fx - 0.5) * 2;
+          var y = baseY - ly.h * edgeLift - Math.sin(fx * Math.PI * ly.freq + ly.ph) * ly.amp;
+          if (k === 0) ctx.lineTo(x, y);
+          else {
+            var px = s.left + ((k - 0.5) / steps) * s.width;
+            ctx.quadraticCurveTo(px, y + 6, x, y);
+          }
+        }
+        ctx.lineTo(s.right, baseY);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
   /* ---------- 共享顶角水彩树冠柔云底衬（增加远景枝叶纵深感，严格留在顶角留白） ---------- */
   function drawCanopyWash(ctx, st, isDark, rgbA, rgbB, alphaScale) {
     var s = st.layout.stage;
@@ -860,7 +943,7 @@
     var weather = NS.art.createWeatherSystem('spring');
     var sky = createSkySystem();
     var trees = [], grass = [], petals = [], rested = [], butterflies = [], swallows = [];
-    var motes = [], bokeh = [], glints = [], ribbons = [], drizzle = [];
+    var motes = [], bokeh = [], glints = [], ribbons = [], drizzle = [], swirls = [];
     var drawList = [], flowerPts = [];
     var swallowTimer = 11, lastState = null, prevPhase = 'clear';
     var chimeAng = 0, chimeVel = 0, chimeX = 96, chimeY = 92;
@@ -983,7 +1066,7 @@
         { x: s.left + Math.min(155, s.width * 0.11), y0: s.top + Math.min(104, s.height * 0.13), dir: 1, sp: 158, t: 1.2, wt: 1.9, sc: 0.82, y: s.top + Math.min(104, s.height * 0.13), vy: 0 }
       ];
       swallowTimer = rand(10, 15);
-      ribbons = []; glints = [];
+      ribbons = []; glints = []; swirls = [];
 
       motes = [];
       var nMotes = st.reducedMotion ? 24 : 64;
@@ -1085,6 +1168,15 @@
 
       if (!rm && wv.wind > 0.52 && Math.random() < dt * 1.4 && ribbons.length < 3) {
         ribbons.push({ x: s.left - 180, y: rand(s.top + s.height * 0.16, s.top + s.height * 0.72), len: rand(180, 290), amp: rand(16, 28), vx: rand(380, 500), a: rand(0.30, 0.54) });
+      }
+      // 春风花吹雪专属天象：极淡樱粉柔光气流漩涡掠过天空
+      if (!rm && wv.wind > 0.48 && Math.random() < dt * 0.42 && swirls.length < 2) {
+        swirls.push({ x: s.left - 90, y: rand(s.top + 90, s.top + s.height * 0.46), vx: rand(165, 235), r: rand(36, 58), rot: rand(0, TAU), life: 4.5, max: 4.5 });
+      }
+      for (var swr = swirls.length - 1; swr >= 0; swr--) {
+        var swO = swirls[swr];
+        swO.x += swO.vx * dt; swO.y += Math.sin(st.time * 1.6 + swr) * 18 * dt; swO.rot += dt * 2.8; swO.life -= dt;
+        if (swO.life <= 0 || swO.x > s.right + 120) swirls.splice(swr, 1);
       }
       if (!rm && wv.precip > 0.04) {
         var dAct = Math.ceil(drizzle.length * clamp(wv.precip, 0.15, 1));
@@ -1318,10 +1410,34 @@
       flowerPts.length = 0;
 
       sky.render(ctx, st, wv);
+      drawHorizonVista(ctx, st, 'spring', isDark, dn);
       drawAmbientWash(ctx, st, pal, isDark, wv.storm);
       drawSunbeams(ctx, st, pal.ray, isDark, wind.noise2, dn.sunAlpha * (1 - wv.cloudCover * 0.8));
       drawKomorebi(ctx, st, pal.ray, isDark, dn.sunAlpha * (1 - wv.cloudCover * 0.85));
       drawBokehOrbs(ctx, st, bokeh, isDark);
+
+      // 春风樱吹雪柔光气流漩涡
+      if (swirls.length) {
+        ctx.save(); ctx.lineCap = 'round';
+        for (var swr2 = 0; swr2 < swirls.length; swr2++) {
+          var sw2 = swirls[swr2];
+          var swA = Math.sin((sw2.life / sw2.max) * Math.PI) * (isDark ? 0.34 : 0.28);
+          ctx.save();
+          ctx.translate(sw2.x, sw2.y);
+          ctx.rotate(sw2.rot);
+          ctx.strokeStyle = 'rgba(255, 194, 218, ' + swA + ')';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          for (var angS = 0; angS < TAU * 1.35; angS += 0.22) {
+            var radS = (angS / (TAU * 1.35)) * sw2.r;
+            var pxS = Math.cos(angS) * radS, pyS = Math.sin(angS) * radS * 0.65;
+            if (angS === 0) ctx.moveTo(pxS, pyS); else ctx.lineTo(pxS, pyS);
+          }
+          ctx.stroke();
+          ctx.restore();
+        }
+        ctx.restore();
+      }
 
       // 阵风丝带
       if (ribbons.length) {
@@ -1522,9 +1638,24 @@
         }
       }
 
-      // 输入框上沿停瓣（含极淡接触软影，更真实落在卡片上）
+      // 春季专属输入框微饰边：顶边极柔樱粉呼吸微光 + 左右两角淡雅水彩樱芽角饰 + 停瓣接触软影
       var comp = st.layout.composer;
       if (comp) {
+        var spPulse = 0.82 + 0.18 * Math.sin(st.time * 1.3);
+        ctx.save();
+        var spGlow = ctx.createLinearGradient(0, comp.top - 12, 0, comp.top + 8);
+        spGlow.addColorStop(0, 'rgba(255,196,220,0)');
+        spGlow.addColorStop(0.55, 'rgba(255,188,216,' + ((isDark ? 0.13 : 0.15) * spPulse) + ')');
+        spGlow.addColorStop(1, 'rgba(255,196,220,0)');
+        ctx.fillStyle = spGlow;
+        ctx.fillRect(comp.left + 8, comp.top - 12, Math.max(20, comp.width - 16), 20);
+        ctx.restore();
+        // 左右上角轻卧的迷你樱花与嫩叶角饰
+        drawSprite(ctx, leafSp, comp.left + 10, comp.top - 2, 0.44, 0.44, -0.55, 0.78);
+        drawSprite(ctx, blSp, comp.left + 4, comp.top - 2, 0.46, 0.46, -0.25, 0.88);
+        drawSprite(ctx, leafSp, comp.right - 10, comp.top - 2, -0.44, 0.44, 0.55, 0.78);
+        drawSprite(ctx, blSp, comp.right - 4, comp.top - 2, 0.42, 0.42, 0.35, 0.86);
+
         for (var rk = 0; rk < rested.length; rk++) {
           var rItem = rested[rk];
           var rx = comp.left + rItem.tNorm * comp.width;
@@ -1758,6 +1889,7 @@
     var rainDrops = [], ripples = [], splashes = [], fireflies = [], bokeh = [], motes = [], frogEmotes = [], summerTrees = [], summerDrawList = [], vaporPuffs = [], glassDrops = [], mistHalos = [];
     var frog = null, dragonfly = null, koi = null, dragonflyTimer = 5, lastState = null, lateCareCooldown = 0;
     var lightning = null, lightningTimer = 2.6, sheetTimer = 1.8, flashAlpha = 0, lightningStrikes = 0;
+    var lotusBloom = 0.85, lotusPulse = 0;
 
     function summerItemFactory(t, depth, tip) {
       return {
@@ -1904,6 +2036,7 @@
       stormIntensity = weather.values.storm;
       lightning = null; flashAlpha = 0; lightningTimer = 2.4; sheetTimer = 1.6; lightningStrikes = 0;
       frogEmotes = []; vaporPuffs = []; glassDrops = []; mistHalos = []; lateCareCooldown = 0;
+      lotusBloom = 0.85; lotusPulse = 0;
       buildWillows(st);
       var koiAnchor = resolveCornerAnchor(st.layout, true, 118);
       var koiCx = koiAnchor.isRight ? (s.left + 98) : (s.right - 98);
@@ -2034,6 +2167,14 @@
         var vpf = vaporPuffs[vp];
         vpf.x += vpf.vx * dt; vpf.y += vpf.vy * dt; vpf.r += dt * 4.5; vpf.life -= dt;
         if (vpf.life <= 0) vaporPuffs.splice(vp, 1);
+      }
+      // 荷花昼开夜合微演变（晴朗白昼舒展花瓣露出金蕊，入夜或雷暴雨温柔合拢成花苞）
+      var targetBloom = (dn.daylight > 0.35 && stormIntensity < 0.35) ? clamp(dn.daylight * (1 - rainIntensity * 0.45), 0.2, 1.0) : 0.08;
+      lotusBloom = lerp(lotusBloom, targetBloom, Math.min(1, dt * 1.4));
+      if (lotusPulse > 0) lotusPulse = Math.max(0, lotusPulse - dt * 1.6);
+      if (!rm && lotusBloom > 0.55 && Math.random() < dt * 0.65 && motes.length < 40) {
+        var laP = resolveCornerAnchor(st.layout, true, 118);
+        motes.push({ x: laP.x + (laP.isRight ? 46 : -46) + rand(-6, 6), y: s.bottom - 38, vx: rand(-8, 8), vy: rand(-18, -8), life: 0, max: 2.2, sz: rand(4.5, 7), col: '255,232,144', ph: rand(0, TAU), seed: rand(0, 99) });
       }
       if (lateCareCooldown > 0) lateCareCooldown = Math.max(0, lateCareCooldown - dt);
       // 窗沿雨珠滑落（严格限制在屏幕最左右边缘 36px 内，营造坐窗听雨沉浸感）
@@ -2299,6 +2440,7 @@
         fog: wv.fog,
         flashAlpha: flashAlpha
       });
+      drawHorizonVista(ctx, st, 'summer', isDark, dn);
       drawAmbientWash(ctx, st, pal, isDark, wv.storm);
 
       // 晴天散景与柔和阳光光束（随昼夜与云量自然渐隐）
@@ -2382,7 +2524,49 @@
         ctx.beginPath(); ctx.arc(dewX - 1.1, dewY - 0.8, 1.0, 0, TAU); ctx.fill();
         ctx.restore();
       }
-      drawSprite(ctx, budSp, anchor.x + (anchor.isRight ? 46 : -46), s.bottom - 20 + bob * 0.8, 0.88, 0.88, Math.sin(st.time * 1.4) * (0.04 + stormIntensity * 0.08), 0.92);
+      // 活态昼开夜合水彩粉荷（白昼舒展露金蕊，入夜/雷暴温柔合拢成花苞）
+      var lbx = anchor.x + (anchor.isRight ? 46 : -46);
+      var lby = s.bottom - 20 + bob * 0.8;
+      var openAmt = clamp(lotusBloom + lotusPulse * 0.35, 0.05, 1.0);
+      ctx.save();
+      ctx.translate(lbx, lby);
+      ctx.rotate(Math.sin(st.time * 1.4) * (0.04 + stormIntensity * 0.08));
+      // 柔和绿萼托
+      ctx.fillStyle = isDark ? '#589e70' : '#6cb482';
+      ctx.beginPath(); ctx.ellipse(0, -1, 12, 4.5, 0, 0, TAU); ctx.fill();
+      // 外层与内层可动态舒展的淡粉水彩花瓣
+      var petalAngles = [-0.82, -0.44, 0, 0.44, 0.82];
+      for (var piL = 0; piL < petalAngles.length; piL++) {
+        var paL = petalAngles[piL] * (0.30 + 0.70 * openAmt);
+        var isCenter = piL === 2;
+        var pLen = isCenter ? 22 : (Math.abs(piL - 2) === 1 ? 20 : 17.5);
+        var pW = isCenter ? 7.2 : 6.4;
+        ctx.save();
+        ctx.rotate(paL);
+        var pgL = ctx.createLinearGradient(0, 0, 0, -pLen);
+        pgL.addColorStop(0, pal.budB);
+        pgL.addColorStop(0.55, pal.budA);
+        pgL.addColorStop(1, isDark ? '#ffcce0' : '#f28fb4');
+        ctx.fillStyle = pgL;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.bezierCurveTo(-pW, -pLen * 0.35, -pW * 0.72, -pLen * 0.85, 0, -pLen);
+        ctx.bezierCurveTo(pW * 0.72, -pLen * 0.85, pW, -pLen * 0.35, 0, 0);
+        ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = 'rgba(218,128,162,0.34)'; ctx.lineWidth = 0.65; ctx.stroke();
+        ctx.restore();
+      }
+      // 盛开时露出的暖金花蕊微光
+      if (openAmt > 0.38) {
+        var stA = clamp((openAmt - 0.38) / 0.52, 0, 1);
+        ctx.fillStyle = 'rgba(255, 224, 126, ' + (stA * 0.92) + ')';
+        ctx.beginPath(); ctx.arc(0, -9.5, 4.2 * stA, 0, TAU); ctx.fill();
+        ctx.fillStyle = 'rgba(255, 252, 224, ' + (stA * 0.95) + ')';
+        for (var sd = -1; sd <= 1; sd++) {
+          ctx.beginPath(); ctx.arc(sd * 2.6, -12.2, 1.0 * stA, 0, TAU); ctx.fill();
+        }
+      }
+      ctx.restore();
 
       var oppX = anchor.isRight ? (s.left + 88) : (s.right - 88);
       if (anchor.isRight || !st.layout.bottomRightOccupied) {
@@ -2451,6 +2635,30 @@
         drawSprite(ctx, leafSp, oppX, s.bottom - 12 - bob * 0.6, anchor.isRight ? -0.68 : 0.68, 0.68, 0, 0.78);
       }
 
+      // 夏季专属输入框微饰边：晴天顶边清透水波焦散微光纹，雨天无缝过渡为沿边晶莹小水珠
+      if (comp) {
+        var causticVis = clamp(1 - rainIntensity * 1.4, 0, 1) * (0.45 + 0.55 * dn.daylight);
+        if (causticVis > 0.05) {
+          ctx.save();
+          var sgTop = ctx.createLinearGradient(0, comp.top - 10, 0, comp.top + 8);
+          sgTop.addColorStop(0, 'rgba(148,224,248,0)');
+          sgTop.addColorStop(0.55, 'rgba(148,224,248,' + ((isDark ? 0.14 : 0.16) * causticVis) + ')');
+          sgTop.addColorStop(1, 'rgba(148,224,248,0)');
+          ctx.fillStyle = sgTop;
+          ctx.fillRect(comp.left + 8, comp.top - 10, Math.max(20, comp.width - 16), 18);
+          ctx.strokeStyle = isDark ? 'rgba(182,240,255,' + (0.28 * causticVis) + ')' : 'rgba(126,204,234,' + (0.34 * causticVis) + ')';
+          ctx.lineWidth = 1.25; ctx.lineCap = 'round';
+          var cSpan = Math.max(40, comp.width - comp.radius * 2);
+          for (var ciC = 0; ciC < 5; ciC++) {
+            var cxC = comp.left + comp.radius + ((ciC + 0.5) / 5) * cSpan + (st.reducedMotion ? 0 : Math.sin(st.time * 1.4 + ciC * 1.6) * 14);
+            ctx.beginPath();
+            ctx.moveTo(cxC - 22, comp.top + 0.5);
+            ctx.quadraticCurveTo(cxC, comp.top - 2.5 + Math.sin(st.time * 2.2 + ciC) * 1.2, cxC + 22, comp.top + 0.5);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
       // 输入框上沿小水珠
       if (comp && rainIntensity > 0.15) {
         ctx.save(); ctx.globalAlpha *= rainIntensity * 0.8;
@@ -2822,8 +3030,9 @@
         if (typeof lastState.onChime === 'function') lastState.onChime();
         return true;
       }
-      // 4) 点击角落荷叶/粉荷 或 雨天水洼/输入框雨沿：溅起水波涟漪
-      if (Math.hypot(x - anchor.x, y - (s.bottom - 22)) <= 72) {
+      // 4) 点击角落荷叶/粉荷 或 雨天水洼/输入框雨沿：粉荷舒展轻颤并溅起水波涟漪
+      if (Math.hypot(x - anchor.x, y - (s.bottom - 22)) <= 78) {
+        lotusPulse = 1.0;
         addRipple(x, s.bottom - 8, 22, 4);
         if (typeof lastState.onChime === 'function') lastState.onChime();
         return true;
@@ -2906,6 +3115,7 @@
           koiX: koi ? koi.x : 0,
           koiY: koi ? koi.y : 0,
           koiBoost: koi ? koi.boost : 0,
+          lotusBloom: lotusBloom,
           mistHalos: mistHalos.length,
           frogState: frog ? frog.state : null,
           frogX: frog ? frog.x : 0,
@@ -3296,7 +3506,36 @@
       leafPts.length = 0;
 
       sky.render(ctx, st, wv);
+      drawHorizonVista(ctx, st, 'autumn', isDark, dn);
       drawAmbientWash(ctx, st, pal, isDark, wv.storm);
+      // 秋日黄昏专属唯美天象：琥珀橘 × 蔷薇粉水彩火烧云晚霞带
+      var duskCloudVis = clamp(dn.duskness * 1.15 + dn.dawnness * 0.65, 0, 1) * (1 - wv.storm * 0.6);
+      if (duskCloudVis > 0.06) {
+        ctx.save();
+        var dcBands = [
+          { y: s.top + s.height * 0.08, h: 36, col: '255,164,118', spd: 12, ph: 0.4 },
+          { y: s.top + s.height * 0.14, h: 28, col: '248,144,158', spd: 9, ph: 2.1 },
+          { y: s.top + s.height * 0.19, h: 22, col: '255,204,136', spd: 14, ph: 3.8 }
+        ];
+        for (var dc = 0; dc < dcBands.length; dc++) {
+          var dcb = dcBands[dc];
+          var drift = st.reducedMotion ? 0 : Math.sin(st.time * 0.15 + dcb.ph) * 28;
+          var cxD = s.left + s.width * (0.28 + dc * 0.22) + drift;
+          var rxD = Math.min(s.width * 0.34, 380);
+          ctx.save();
+          ctx.translate(cxD, dcb.y);
+          ctx.scale(1, dcb.h / rxD);
+          var dcg = ctx.createRadialGradient(0, 0, rxD * 0.1, 0, 0, rxD);
+          var da = duskCloudVis * (isDark ? 0.24 : 0.26);
+          dcg.addColorStop(0, 'rgba(' + dcb.col + ',' + da + ')');
+          dcg.addColorStop(0.55, 'rgba(' + dcb.col + ',' + (da * 0.45) + ')');
+          dcg.addColorStop(1, 'rgba(' + dcb.col + ',0)');
+          ctx.fillStyle = dcg;
+          ctx.beginPath(); ctx.arc(0, 0, rxD, 0, TAU); ctx.fill();
+          ctx.restore();
+        }
+        ctx.restore();
+      }
       drawSunbeams(ctx, st, pal.ray, isDark, wind.noise2, 0.9 * dn.sunAlpha * (1 - wv.cloudCover * 0.78));
       drawKomorebi(ctx, st, pal.ray, isDark, dn.sunAlpha * (1 - wv.cloudCover * 0.8));
       drawBokehOrbs(ctx, st, bokeh, isDark);
@@ -3520,8 +3759,20 @@
         }
       }
 
-      // 输入框上沿停留落叶（含极淡接触软影）
+      // 秋季专属输入框微饰边：暖金落日顶边轮廓光 + 左右上角红枫/银杏压花小角饰 + 停叶接触软影
       if (comp) {
+        var auPulse = 0.84 + 0.16 * Math.sin(st.time * 1.1);
+        ctx.save();
+        var auGlow = ctx.createLinearGradient(0, comp.top - 11, 0, comp.top + 8);
+        auGlow.addColorStop(0, 'rgba(255,196,126,0)');
+        auGlow.addColorStop(0.55, 'rgba(252,186,112,' + ((isDark ? 0.14 : 0.16) * auPulse) + ')');
+        auGlow.addColorStop(1, 'rgba(255,196,126,0)');
+        ctx.fillStyle = auGlow;
+        ctx.fillRect(comp.left + 8, comp.top - 11, Math.max(20, comp.width - 16), 19);
+        ctx.restore();
+        drawSprite(ctx, st.bank.get('ginkgo'), comp.left + 8, comp.top - 2, 0.44, 0.44, -0.45, 0.82);
+        drawSprite(ctx, st.bank.get('maple'), comp.right - 8, comp.top - 2, 0.44, 0.44, 0.42, 0.84);
+
         for (var k = 0; k < settled.length; k++) {
           var sl = settled[k];
           var sx = comp.left + comp.radius + sl.tNorm * Math.max(20, comp.width - comp.radius * 2);
@@ -4255,7 +4506,9 @@
       var pal = getPalette(st, 'winter');
       var isDark = st.theme === 'dark';
       var s = st.layout.stage;
+      var dnW = getDayNight(st);
       sky.render(ctx, st, weather.values);
+      drawHorizonVista(ctx, st, 'winter', isDark, dnW);
       drawAmbientWash(ctx, st, pal, isDark, weather.values.storm);
       drawBokehOrbs(ctx, st, bokeh, isDark);
 

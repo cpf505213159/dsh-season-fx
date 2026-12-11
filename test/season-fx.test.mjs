@@ -1064,9 +1064,16 @@ test('v10: Four-season micro-creatures (titmouse/koi/cat/snow-bunny), calendar e
   assert.equal(SFX.triggerHoldBurst(600, 320), true)
   assert.ok(SFX.instance.scene.getDebugState().petals > petalsBefore)
 
-  // 4) Summer corner koi click + hold-burst rainbow mist halo
+  // 4) Summer corner koi click + hold-burst rainbow mist halo + living lotus day/night bloom
   SFX.setSeason('summer')
+  SFX.setTimeOfDay('day')
+  for (let i = 0; i < 30; i++) env.stepFrame(50)
   const su = SFX.instance.scene.getDebugState()
+  assert.ok(su.lotusBloom > 0.7, 'summer lotus must bloom open in clear daylight')
+  SFX.setTimeOfDay('night')
+  for (let i = 0; i < 60; i++) env.stepFrame(50)
+  assert.ok(SFX.instance.scene.getDebugState().lotusBloom < 0.35, 'summer lotus must gently close into a bud at night')
+  SFX.setTimeOfDay('day')
   assert.equal(SFX.triggerClick(su.koiX, su.koiY), true, 'clicking corner koi must boost swim')
   assert.ok(SFX.instance.scene.getDebugState().koiBoost > 0.5)
   assert.equal(SFX.triggerHoldBurst(640, 320), true)
