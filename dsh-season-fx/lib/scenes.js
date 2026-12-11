@@ -1515,7 +1515,7 @@
       var dfX = clamp(comp ? comp.left - 34 : s.left + 115, s.left + 28, s.right - 28);
       var dfY = comp ? comp.top - 12 : s.bottom - 88;
       dragonfly = st.reducedMotion ? null : {
-        x: dfX, y: dfY, tx: dfX, ty: dfY, phase: 'hover', timer: rand(4, 6)
+        x: dfX, y: dfY, tx: dfX, ty: dfY, vx: 0, vy: 0, dir: 1, phase: 'hover', timer: rand(4, 6)
       };
       dragonflyTimer = rand(10, 16);
     }
@@ -1738,24 +1738,28 @@
         if (bokeh[bi].x > s.right + 60) bokeh[bi].x = s.left - 60;
       }
 
-      // 晴夏白昼蜻蜓（入夜或下雨时离开）
+      // 晴夏白昼蜻蜓（入夜或下雨时离开；悬停 8 字轻舞，闪避时转向俯冲并洒下水蓝微光）
       if (!rm && rainIntensity < 0.2 && dn.daylight > 0.42) {
         if (!dragonfly) {
           dragonflyTimer -= dt;
           if (dragonflyTimer <= 0) {
             var targetX = clamp(comp ? comp.left - 34 : s.left + 115, s.left + 28, s.right - 28);
             var targetY = comp ? comp.top - 12 : s.bottom - 88;
-            dragonfly = { x: s.left - 40, y: targetY - 70, tx: targetX, ty: targetY, phase: 'enter', timer: rand(3.5, 5.5) };
+            dragonfly = { x: s.left - 40, y: targetY - 70, tx: targetX, ty: targetY, vx: 80, vy: 20, dir: 1, phase: 'enter', timer: rand(4.0, 6.5) };
             dragonflyTimer = rand(12, 20);
           }
         } else {
+          var prevDx = dragonfly.x, prevDy = dragonfly.y;
           if (dragonfly.phase === 'enter' || dragonfly.phase === 'dart') {
-            var dfSpd = dragonfly.phase === 'dart' ? 7.5 : 2.6;
+            var dfSpd = dragonfly.phase === 'dart' ? 7.2 : 2.6;
             dragonfly.x = lerp(dragonfly.x, dragonfly.tx, Math.min(1, dt * dfSpd));
             dragonfly.y = lerp(dragonfly.y, dragonfly.ty, Math.min(1, dt * dfSpd));
+            if (dragonfly.phase === 'dart' && Math.random() < dt * 16 && motes.length < 44) {
+              motes.push({ x: dragonfly.x, y: dragonfly.y, vx: rand(-18, 18), vy: rand(-12, 12), life: 0, max: 0.75, sz: rand(4, 7), col: pal.moteA, ph: rand(0, TAU), seed: rand(0, 99) });
+            }
             if (Math.hypot(dragonfly.x - dragonfly.tx, dragonfly.y - dragonfly.ty) < 6) {
               dragonfly.phase = 'hover';
-              dragonfly.timer = rand(4.0, 6.5);
+              dragonfly.timer = rand(4.5, 7.0);
             }
           } else if (dragonfly.phase === 'hover') {
             dragonfly.timer -= dt;
@@ -1764,9 +1768,15 @@
             dragonfly.x += 170 * dt; dragonfly.y -= 65 * dt;
             if (dragonfly.x > s.right + 60 || dragonfly.y < s.top - 60) dragonfly = null;
           }
+          if (dragonfly) {
+            dragonfly.vx = (dragonfly.x - prevDx) / Math.max(0.004, dt);
+            dragonfly.vy = (dragonfly.y - prevDy) / Math.max(0.004, dt);
+            if (Math.abs(dragonfly.vx) > 12) dragonfly.dir = dragonfly.vx >= 0 ? 1 : -1;
+          }
         }
       } else if ((rainIntensity > 0.35 || dn.daylight <= 0.42) && dragonfly) {
         dragonfly.phase = 'exit';
+        dragonfly.dir = 1;
         dragonfly.x += 220 * dt; dragonfly.y -= 80 * dt;
         if (dragonfly.x > s.right + 60) dragonfly = null;
       }
@@ -1854,6 +1864,17 @@
       var bob = st.reducedMotion ? 0 : Math.sin(st.time * bobFreq) * bobAmp;
       var leafSp = st.bank.get('lotusLeaf'), budSp = st.bank.get('lotusBud');
       drawSprite(ctx, leafSp, anchor.x, s.bottom - 18 + bob, anchor.isRight ? 0.96 : -0.96, 0.96, bob * 0.008, isDark ? 0.88 : 0.90);
+      // 荷叶上随风轻晃的晶莹露珠
+      if (!st.reducedMotion) {
+        var dewX = anchor.x + (anchor.isRight ? -24 : 24) + Math.sin(st.time * 1.6) * 2.5;
+        var dewY = s.bottom - 20 + bob * 0.95 + Math.cos(st.time * 1.6) * 0.8;
+        ctx.save();
+        ctx.fillStyle = isDark ? 'rgba(202,246,255,0.68)' : 'rgba(232,250,255,0.88)';
+        ctx.beginPath(); ctx.ellipse(dewX, dewY, 3.6, 2.5, 0, 0, TAU); ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.arc(dewX - 1.1, dewY - 0.8, 1.0, 0, TAU); ctx.fill();
+        ctx.restore();
+      }
       drawSprite(ctx, budSp, anchor.x + (anchor.isRight ? 46 : -46), s.bottom - 20 + bob * 0.8, 0.88, 0.88, Math.sin(st.time * 1.4) * (0.04 + stormIntensity * 0.08), 0.92);
 
       var oppX = anchor.isRight ? (s.left + 88) : (s.right - 88);
@@ -1999,27 +2020,45 @@
         ctx.restore();
       }
 
-      // 晴天蜻蜓 + 实时高频扇动虹彩透明双翅
+      // 灵动晴天二次元蜻蜓（8 字轻舞 + 随飞向自然俯仰转向 + 四片错相高频虹彩薄翼）
       if (dragonfly) {
-        var hoverY = st.reducedMotion ? 0 : Math.sin(st.time * 12) * 1.4;
-        var dfRot = st.reducedMotion ? 0 : Math.sin(st.time * 3) * 0.05;
-        var dfx = dragonfly.x, dfy = dragonfly.y + hoverY;
-        if (!st.reducedMotion) {
-          ctx.save();
-          ctx.translate(dfx, dfy - 2);
-          ctx.rotate(dfRot);
-          var wb = Math.sin(st.time * 48);
-          ctx.fillStyle = isDark ? 'rgba(202, 240, 255, 0.24)' : 'rgba(168, 220, 248, 0.28)';
-          for (var side = -1; side <= 1; side += 2) {
-            ctx.save();
-            ctx.rotate(side * (0.22 + wb * 0.22));
-            ctx.beginPath(); ctx.ellipse(side * 12, -2, 13, 3.2, side * -0.15, 0, TAU); ctx.fill();
-            ctx.beginPath(); ctx.ellipse(side * 10, 3, 10, 2.6, side * 0.12, 0, TAU); ctx.fill();
-            ctx.restore();
-          }
+        var hoverX = st.reducedMotion ? 0 : (dragonfly.phase === 'hover' ? Math.sin(st.time * 2.2) * 5.0 : 0);
+        var hoverY = st.reducedMotion ? 0 : (dragonfly.phase === 'hover' ? (Math.sin(st.time * 4.4) * 2.4 + Math.sin(st.time * 13) * 0.9) : Math.sin(st.time * 16) * 1.2);
+        var dfDir = dragonfly.dir || 1;
+        var dfPitch = st.reducedMotion ? 0 : clamp((dragonfly.vy || 0) * 0.0012 * dfDir + Math.sin(st.time * 3.1) * 0.06, -0.32, 0.32);
+        var dfx = dragonfly.x + hoverX, dfy = dragonfly.y + hoverY;
+        var dfHalo = st.bank.getGlow('164,238,255');
+        if (dfHalo) {
+          ctx.save(); ctx.globalAlpha *= (isDark ? 0.24 : 0.14);
+          ctx.drawImage(dfHalo.canvas, dfx - 20, dfy - 20, 40, 40);
           ctx.restore();
         }
-        drawSprite(ctx, st.bank.get('dragonfly'), dfx, dfy, 0.82, 0.82, dfRot, 0.88);
+        drawSprite(ctx, st.bank.get('dragonfly'), dfx, dfy, 0.92 * dfDir, 0.92, dfPitch, 0.95);
+        if (!st.reducedMotion) {
+          ctx.save();
+          ctx.translate(dfx, dfy);
+          ctx.rotate(dfPitch);
+          ctx.scale(dfDir * 0.92, 0.92);
+          var wb1 = Math.sin(st.time * 46);
+          var wb2 = Math.sin(st.time * 46 + 0.95);
+          // 前后两对错相扇动的琉璃虹彩薄翼（锚在胸背 (5.5, -1)）
+          ctx.fillStyle = isDark ? 'rgba(208, 246, 255, 0.34)' : 'rgba(176, 232, 252, 0.38)';
+          ctx.strokeStyle = isDark ? 'rgba(230, 250, 255, 0.42)' : 'rgba(130, 198, 228, 0.45)';
+          ctx.lineWidth = 0.65;
+          // 前翼（上摆）
+          ctx.save();
+          ctx.translate(5, -1);
+          ctx.rotate(-0.42 + wb1 * 0.38);
+          ctx.beginPath(); ctx.ellipse(-11, -3, 12.5, 3.0, -0.18, 0, TAU); ctx.fill(); ctx.stroke();
+          ctx.restore();
+          // 后翼（错相轻盈扇动）
+          ctx.save();
+          ctx.translate(3, -0.5);
+          ctx.rotate(-0.18 + wb2 * 0.34);
+          ctx.beginPath(); ctx.ellipse(-10.5, -2.5, 11.0, 2.7, -0.10, 0, TAU); ctx.fill(); ctx.stroke();
+          ctx.restore();
+          ctx.restore();
+        }
       }
 
       // 水雾光尘粒子
@@ -3235,58 +3274,72 @@
 
       drawComposerSnowRim(ctx, st, pal);
 
-      // 灵动动漫小雪人（夜晚歪头熟睡飘 zZ、暴风雪压帽缩身护围巾、连击开心蹦跳转圈 + 绳索物理红围巾）
+      // 灵动动漫小雪人（夜晚歪头熟睡飘 zZ、暴风雪缩身帽顶落雪眯眼 > <、连击开心蹦跳转圈 + 绳索物理红围巾）
       var bodySp = st.bank.get('snowmanBody');
       var spinP2 = spinTimer > 0 ? clamp(1 - spinTimer / 1.15, 0, 1) : 0;
       var hopY = spinTimer > 0 ? -Math.sin(spinP2 * Math.PI) * 18 : 0;
       var spinSx = spinTimer > 0 ? (0.35 + 0.65 * Math.abs(Math.cos(spinP2 * TAU))) : 1;
+      var happyBounce = (happyTimer > 0.05 && !st.reducedMotion) ? Math.sin(happyTimer * 8.5) * 0.035 * clamp(happyTimer, 0, 1) : 0;
       var huddleShiver = huddleAmt > 0.05 && !st.reducedMotion ? Math.sin(st.time * 28) * 0.022 * huddleAmt : 0;
       var baseSway = snowmanSleeping
         ? (0.075 + Math.sin(st.time * 0.85) * 0.014)
-        : (huddleAmt * 0.09 + huddleShiver + Math.sin(st.time * 1.2) * 0.025 + Math.sin(st.time * 36) * 0.09 * shakeAmt);
+        : (huddleAmt * 0.08 + huddleShiver + Math.sin(st.time * 1.2) * 0.025 + Math.sin(st.time * 36) * 0.09 * shakeAmt);
       var sway = st.reducedMotion ? (snowmanSleeping ? 0.07 : 0) : baseSway;
-      var sc = 0.92;
-      var scX = sc * (1 + huddleAmt * 0.04) * spinSx;
-      var scY = sc * (1 - huddleAmt * 0.08);
+      var sc = 0.94;
+      var scX = sc * (1 + huddleAmt * 0.035 - happyBounce) * spinSx;
+      var scY = sc * (1 - huddleAmt * 0.065 + happyBounce);
       ctx.save();
       ctx.translate(snowmanX, s.bottom - 2 + hopY);
       ctx.rotate(sway);
       drawSprite(ctx, bodySp, 0, 0, scX, scY, 0, 0.96);
-      // 暴风雪时微微压低的温暖帽檐雪沿
-      if (huddleAmt > 0.15) {
+      // 暴风雪时毛线帽顶与绒球上自然积起的一层轻柔薄雪（严丝合缝贴合帽冠，绝不遮挡五官）
+      if (huddleAmt > 0.12) {
         ctx.save();
         ctx.scale(scX, scY);
-        ctx.fillStyle = isDark ? 'rgba(220,236,255,0.85)' : 'rgba(255,255,255,0.92)';
+        ctx.globalAlpha *= clamp(huddleAmt * 0.95, 0, 0.92);
+        ctx.fillStyle = isDark ? '#e8f4ff' : '#ffffff';
+        // 贴合帽顶毛球上方 (0, -91.5) 的软雪顶
         ctx.beginPath();
-        ctx.ellipse(0, -82 + huddleAmt * 4.5, 22, 4.2, 0, 0, TAU);
+        ctx.arc(0, -92.5, 4.6, Math.PI * 1.05, Math.PI * 1.95);
+        ctx.closePath();
+        ctx.fill();
+        // 贴合毛线帽左右肩线的小片落雪
+        ctx.beginPath();
+        ctx.ellipse(-9.5, -83.5, 5.2, 2.0, -0.45, 0, TAU);
+        ctx.ellipse(9.5, -83.5, 5.2, 2.0, 0.45, 0, TAU);
         ctx.fill();
         ctx.restore();
       }
-      // 睡眠闭眼 ︶ ︶ / 开心笑眼 ^ ^ / 暴雪微眯 > < / 眨眼动画叠加层
+      // 精确对齐精灵双眼坐标 (±6.8, -62.56)：睡眠 ︶ ︶ / 开心 ^ ^ / 暴雪 > < / 眨眼 — —
       if (snowmanSleeping || happyTimer > 0.05 || blinkAmt > 0.35 || huddleAmt > 0.45) {
         ctx.save();
         ctx.scale(scX, scY);
-        ctx.fillStyle = pal.snowBodyTop || '#f4f9ff';
-        ctx.beginPath(); ctx.arc(-9, -69, 4.3, 0, TAU); ctx.arc(9, -69, 4.3, 0, TAU); ctx.fill();
-        ctx.strokeStyle = '#2d3a52'; ctx.lineWidth = 2.0; ctx.lineCap = 'round';
+        var ey = -62.6, ex = 6.8;
+        ctx.fillStyle = pal.snowMid || '#f4f9ff';
+        ctx.beginPath(); ctx.arc(-ex, ey, 3.8, 0, TAU); ctx.arc(ex, ey, 3.8, 0, TAU); ctx.fill();
+        ctx.strokeStyle = '#2a3d5c'; ctx.lineWidth = 1.95; ctx.lineCap = 'round';
         ctx.beginPath();
         if (happyTimer > 0.05) {
-          ctx.arc(-9, -67.5, 3.6, Math.PI * 1.15, Math.PI * 1.85);
-          ctx.moveTo(5.6, -68.8);
-          ctx.arc(9, -67.5, 3.6, Math.PI * 1.15, Math.PI * 1.85);
+          ctx.arc(-ex, ey + 1.4, 3.2, Math.PI * 1.15, Math.PI * 1.85);
+          ctx.moveTo(ex - 2.9, ey + 0.1);
+          ctx.arc(ex, ey + 1.4, 3.2, Math.PI * 1.15, Math.PI * 1.85);
         } else if (snowmanSleeping) {
-          ctx.arc(-9, -70.5, 3.4, Math.PI * 0.15, Math.PI * 0.85);
-          ctx.moveTo(12.2, -69.2);
-          ctx.arc(9, -70.5, 3.4, Math.PI * 0.15, Math.PI * 0.85);
+          ctx.arc(-ex, ey - 1.2, 3.0, Math.PI * 0.15, Math.PI * 0.85);
+          ctx.moveTo(ex + 2.7, ey + 0.1);
+          ctx.arc(ex, ey - 1.2, 3.0, Math.PI * 0.15, Math.PI * 0.85);
         } else if (huddleAmt > 0.45) {
-          ctx.moveTo(-12, -71); ctx.lineTo(-6.5, -69); ctx.lineTo(-12, -67);
-          ctx.moveTo(12, -71); ctx.lineTo(6.5, -69); ctx.lineTo(12, -67);
+          ctx.moveTo(-ex - 2.6, ey - 2.0); ctx.lineTo(-ex + 2.2, ey); ctx.lineTo(-ex - 2.6, ey + 2.0);
+          ctx.moveTo(ex + 2.6, ey - 2.0); ctx.lineTo(ex - 2.2, ey); ctx.lineTo(ex + 2.6, ey + 2.0);
         } else {
-          ctx.moveTo(-12, -69); ctx.lineTo(-6, -69);
-          ctx.moveTo(6, -69); ctx.lineTo(12, -69);
+          ctx.moveTo(-ex - 2.8, ey); ctx.lineTo(-ex + 2.8, ey);
+          ctx.moveTo(ex - 2.8, ey); ctx.lineTo(ex + 2.8, ey);
         }
         ctx.stroke();
         ctx.restore();
+      }
+      if (shakeAmt > 0.25 && !st.reducedMotion) {
+        drawFourPointStar(ctx, -24, -46, 5.5 * shakeAmt, '#ffffff', shakeAmt * 0.9);
+        drawFourPointStar(ctx, 26, -74, 4.8 * shakeAmt, '#e0f2ff', shakeAmt * 0.85);
       }
       ctx.restore();
       // 睡眠 zZ / 被吵醒 ? / 开心 ♥ 浮动表情气泡

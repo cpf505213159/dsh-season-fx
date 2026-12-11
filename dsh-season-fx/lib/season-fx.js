@@ -354,6 +354,7 @@
   };
 
   Engine.prototype._handleKeyDown = function (ev) {
+    this._uiRectMs = 0;
     if (!this.enabled || this.state.reducedMotion || !this.scene || !ev) return;
     if (ev.key !== 'Enter' || ev.shiftKey || ev.ctrlKey || ev.altKey || ev.metaKey || ev.isComposing) return;
     var el = resolveEventTarget(ev);
@@ -364,6 +365,7 @@
   };
 
   Engine.prototype._handleClick = function (ev) {
+    this._uiRectMs = 0;
     if (!this.enabled || this.state.reducedMotion || !this.scene || !ev) return;
     var el = resolveEventTarget(ev);
     if (isInteractiveUiElement(el)) return;
@@ -385,18 +387,21 @@
     m.x = x; m.y = y; m.vx = vx; m.vy = vy; m.active = true;
     this._lastMouseMs = now;
 
-    // 仅在鼠标快速划过输入框顶边积存区时轻拂落叶/花瓣/积雪（绝不产生鼠标粒子拖尾）
     var comp = this.state.layout && this.state.layout.composer;
-    if (!comp || Math.abs(y - comp.top) > 24 || x < comp.left || x > comp.right) return;
-    if (Math.hypot(vx, vy) < 220 || now - this._lastBrushMs < 90) return;
-    this._lastBrushMs = now;
-    this.triggerEdgeBrush(x, y, vx, vy);
+    var spd = Math.hypot(vx, vy);
+    // 仅在鼠标快速划过输入框顶边积存区时轻拂落叶/花瓣/积雪（绝不产生鼠标粒子拖尾）
+    if (comp && Math.abs(y - comp.top) <= 24 && x >= comp.left && x <= comp.right) {
+      if (spd >= 220 && now - this._lastBrushMs >= 90) {
+        this._lastBrushMs = now;
+        this.triggerEdgeBrush(x, y, vx, vy);
+      }
+      return;
+    }
 
-    // 悬停唤醒：光标在内容区游走、靠近底部小动物时低频"惊动"一次（2.4s 冷却）
+    // 悬停唤醒：光标在内容区游走、靠近底部小动物时低频“惊动”一次（2.4s 冷却）
     if (now - this._hoverMs > 2400 && y > this.state.height * 0.42) {
-      var compH = this.state.layout && this.state.layout.composer;
-      var overUiH = compH && x >= compH.left - 24 && x <= compH.right + 24 && y >= compH.top - 24 && y <= compH.bottom + 24;
-      if (!overUiH && Math.hypot(vx, vy) < 1000) {
+      var overUiH = comp && x >= comp.left - 24 && x <= comp.right + 24 && y >= comp.top - 24 && y <= comp.bottom + 24;
+      if (!overUiH && spd > 20 && spd < 1000) {
         this._hoverMs = now;
         if (this.scene && typeof this.scene.triggerEvent === 'function') this.scene.triggerEvent('hover');
       }
@@ -508,7 +513,8 @@
     // 灵动层：光标柔光 + 点击星屑（在场景之上）
     this._drawAura(ctx);
     this._drawBursts(ctx);
-
+    // 仅对浮起菜单/下拉弹层/对话框做圆角挖空，绝不影响输入框本身的积雪与花瓣效果
+    this._maskUi(ctx);
 
     if (clipped) ctx.restore();
   };
@@ -538,21 +544,83 @@
     if (this._bursts.length > 200) this._bursts.splice(0, this._bursts.length - 200);
   };
 
+  function hasOpaqueBackground(cs) {
+    if (!cs || !cs.backgroundColor) return false;
+    var bg = String(cs.backgroundColor).trim();
+    if (!bg || bg === 'transparent') return false;
+    var m = bg.match(/rgba?\s*\(\s*[\d.]+\s*[,\s]\s*[\d.]+\s*[,\s]\s*[\d.]+(?:\s*[,/]\s*([\d.]+))?\s*\)/i);
+    if (!m) return false;
+    var a = m[1] !== undefined ? parseFloat(m[1]) : 1;
+    return isFinite(a) && a >= 0.65;
+  }
+
   Engine.prototype._collectUiRects = function () {
     var now = global.performance ? global.performance.now() : Date.now();
-    if (this._uiRects && now - this._uiRectMs < 220) return this._uiRects;
+    if (this._uiRects && now - this._uiRectMs < 120) return this._uiRects;
     this._uiRectMs = now;
     var list = [];
     var doc = global.document;
-    if (doc && doc.querySelectorAll) {
-      var sel = '[role="menu"],[role="dialog"],[role="listbox"],[role="tooltip"],[role="menuitem"],[data-radix-popper-content-wrapper]';
-      var els = doc.querySelectorAll(sel);
-      for (var i = 0; i < els.length && i < 24; i++) {
-        var el = els[i];
-        if (!el || !el.getBoundingClientRect) continue;
-        var r = el.getBoundingClientRect();
-        if (!r || r.width < 24 || r.height < 16) continue;
-        list.push({ l: r.left - 4, t: r.top - 4, r: r.right + 4, b: r.bottom + 4, rad: 10 });
+    var comp = this.state.layout && this.state.layout.composer;
+    var gcs = typeof global.getComputedStyle === 'function' ? global.getComputedStyle : null;
+    if (doc && doc.body) {
+      var POPUP_ROLES = { menu: 1, listbox: 1, dialog: 1, alertdialog: 1, tooltip: 1 };
+      var POPUP_CLS = /(?:^|[\s_-])(popover|dropdown|context-?menu|select-?content|menu-?panel|popup-?menu|floating-?menu)(?:$|[\s_-])/i;
+      var queue = [doc.body];
+      var visited = 0;
+      while (queue.length && visited < 1400 && list.length < 16) {
+        var node = queue.shift();
+        if (!node || (node.nodeType !== undefined && node.nodeType !== 1)) continue;
+        visited++;
+        var tag = (node.tagName || '').toUpperCase();
+        if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'CANVAS' || tag === 'SVG' || tag === 'NOSCRIPT') continue;
+        if (node.getAttribute && node.getAttribute('data-dsf-ui') === '1') continue;
+
+        var isPopup = false;
+        var role = node.getAttribute ? (node.getAttribute('role') || '').toLowerCase() : '';
+        if (POPUP_ROLES[role]) isPopup = true;
+        else if (node.getAttribute && (
+          node.getAttribute('aria-modal') === 'true' ||
+          node.hasAttribute && (node.hasAttribute('data-radix-popper-content-wrapper') || node.hasAttribute('data-floating-ui-portal') || node.hasAttribute('data-popover') || node.hasAttribute('data-dropdown'))
+        )) isPopup = true;
+        else if (typeof node.className === 'string' && POPUP_CLS.test(node.className)) isPopup = true;
+
+        var cs = gcs ? gcs(node) : null;
+        if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) <= 0.05)) continue;
+
+        var r = node.getBoundingClientRect ? node.getBoundingClientRect() : null;
+        if (r && r.width >= 48 && r.height >= 28 && r.width <= this.state.width * 0.92 && r.height <= this.state.height * 0.92) {
+          // 排除输入框本体，确保绝不影响输入框积雪/花瓣效果
+          var isSameAsComposer = comp && Math.abs(r.left - comp.left) < 12 && Math.abs(r.right - comp.right) < 12 && Math.abs(r.top - comp.top) < 12 && Math.abs(r.bottom - comp.bottom) < 12;
+          if (!isSameAsComposer) {
+            if (!isPopup && cs) {
+              var pos = cs.position;
+              if ((pos === 'fixed' || pos === 'absolute') && r.width >= 80 && r.width <= 560 && r.height >= 44 && r.height <= 520) {
+                var zVal = parseInt(cs.zIndex, 10);
+                var hasShadow = !!(cs.boxShadow && cs.boxShadow !== 'none');
+                if (hasOpaqueBackground(cs) && (hasShadow || (isFinite(zVal) && zVal >= 10))) {
+                  var nearComp = comp && r.bottom >= comp.top - 12 && r.top <= comp.bottom + 12 && r.right >= comp.left - 24 && r.left <= comp.right + 24;
+                  if (nearComp || (isFinite(zVal) && zVal >= 30)) isPopup = true;
+                }
+              }
+            }
+            if (isPopup) {
+              var rad = 12;
+              if (cs && cs.borderRadius) {
+                var pr = parseFloat(cs.borderRadius);
+                if (isFinite(pr) && pr >= 0) rad = Math.min(20, Math.max(4, pr));
+              }
+              list.push({ l: r.left - 2, t: r.top - 2, r: r.right + 2, b: r.bottom + 2, rad: rad });
+              continue; // 已挖空整张浮层卡片，无需再深入其子节点
+            }
+          }
+        }
+
+        if (node.shadowRoot && node.shadowRoot.children) {
+          for (var sIdx = 0; sIdx < node.shadowRoot.children.length; sIdx++) queue.push(node.shadowRoot.children[sIdx]);
+        }
+        if (node.children) {
+          for (var cIdx = 0; cIdx < node.children.length; cIdx++) queue.push(node.children[cIdx]);
+        }
       }
     }
     this._uiRects = list;
@@ -623,25 +691,16 @@
 
   Engine.prototype._maskUi = function (ctx) {
     var list = this._collectUiRects();
-    var comp = this.state.layout && this.state.layout.composer;
-    if (!list.length && !comp) return;
+    if (!list.length) return;
     ctx.save();
     ctx.globalCompositeOperation = 'destination-out';
-    // 菜单/弹层/对话框：完全挖空，保证文字与交互不被遮挡
-    if (list.length) {
-      ctx.fillStyle = '#000';
-      for (var i = 0; i < list.length; i++) {
-        var r = list[i];
-        var w = r.r - r.l, h = r.b - r.t;
-        if (w <= 0 || h <= 0) continue;
-        this._roundRectPath(ctx, r.l, r.t, w, h, r.rad || 10);
-        ctx.fill();
-      }
-    }
-    // 输入框：只做“柔和减淡”(保留约 55% 氛围)，不再整块挖空，既能看到花瓣/雪花又不糊字
-    if (comp) {
-      ctx.fillStyle = 'rgba(0,0,0,0.45)';
-      this._roundRectPath(ctx, comp.left, comp.top, comp.width, comp.height, Math.min(comp.radius || 14, 22));
+    // 仅对浮起菜单/下拉弹层/对话框完全挖空，输入框本身保持完整积雪与花瓣氛围
+    ctx.fillStyle = '#000';
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i];
+      var w = r.r - r.l, h = r.b - r.t;
+      if (w <= 0 || h <= 0) continue;
+      this._roundRectPath(ctx, r.l, r.t, w, h, r.rad || 12);
       ctx.fill();
     }
     ctx.restore();

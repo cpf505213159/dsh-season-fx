@@ -940,5 +940,25 @@ test('v8: Extended weather durations, storm darkening & cloud lightning click, f
   assert.equal(SFX.triggerClick(220, 74), true, 'clicking high-sky swallow must register hit')
   assert.equal(SFX.instance.scene.getDebugState().swallowBoosted, true, 'clicking swallow must trigger boost')
 
+  // 8) Floating dropdown/popup occlusion masking: detects both role="menu" and custom positioned dropdowns without masking composer
+  SFX.setSeason('winter')
+  SFX.instance._uiRectMs = 0
+  assert.equal(SFX.instance._collectUiRects().length, 0, 'with no open popups, composer itself must never be masked')
+
+  const permPopup = document.createElement('div')
+  permPopup._rect = { left: 320, top: 640, right: 520, bottom: 780, width: 200, height: 140 }
+  permPopup._computedStyle.position = 'fixed'
+  permPopup._computedStyle.backgroundColor = 'rgb(255, 255, 255)'
+  permPopup._computedStyle.boxShadow = '0 6px 24px rgba(0,0,0,0.12)'
+  permPopup._computedStyle.borderRadius = '14px'
+  permPopup._computedStyle.zIndex = '50'
+  document.body.appendChild(permPopup)
+
+  SFX.instance._uiRectMs = 0
+  const rects = SFX.instance._collectUiRects()
+  assert.equal(rects.length, 1, 'open floating dropdown over composer must be detected for cutout masking')
+  assert.equal(rects[0].rad, 14, 'popup cutout must adopt popup borderRadius')
+
+  SFX.instance._render()
   SFX.unmount()
 })

@@ -559,22 +559,56 @@
   }
 
   function drawDragonfly(ctx, p) {
+    // 侧面灵动二次元水彩蜻蜓（朝右，scenes.js 可按飞行方向翻转并叠加高频透明双翅）
+    // 优雅分节渐细水蓝绿长尾（带淡紫尾尖与白色节环）
+    var tailGrad = ctx.createLinearGradient(6, 20, 34, 18);
+    tailGrad.addColorStop(0, '#a8c6ff');
+    tailGrad.addColorStop(0.45, '#68d4dc');
+    tailGrad.addColorStop(1, p.dragonBody);
+    ctx.strokeStyle = tailGrad;
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round';
+    ctx.stroke(makePath('M 33 19 Q 21 20, 8 22.5'));
+    // 精致尾节高光环
+    ctx.strokeStyle = 'rgba(255,255,255,0.78)';
+    ctx.lineWidth = 0.85;
+    ctx.stroke(makePath('M 27 18.2 L 26.8 21.0 M 21.5 18.8 L 21.2 21.6 M 16 19.6 L 15.8 22.2 M 11 20.6 L 10.8 23.0'));
+
+    // 淡雅半透明基础小翅（静止/减弱动态时亦显精致）
     var wings = [
-      'M 28 19 C 16 10, 4 7, 3 13 C 4 18, 17 20, 28 20 Z',
-      'M 28 21 C 16 22, 6 26, 7 31 C 10 34, 20 29, 28 22 Z',
-      'M 32 19 C 42 9, 53 7, 54 13 C 53 18, 42 20, 32 20 Z',
-      'M 32 21 C 42 22, 51 26, 50 31 C 47 34, 38 29, 32 22 Z'
+      'M 34 17 C 27 6, 15 5, 16 11 C 18 15, 27 17, 34 18 Z',
+      'M 33 18 C 25 10, 14 11, 16 16 C 19 19, 27 19, 33 18.5 Z'
     ];
     for (var i = 0; i < wings.length; i++) {
       var wp = makePath(wings[i]);
       ctx.fillStyle = p.dragonWing; ctx.fill(wp);
-      ctx.strokeStyle = p.dragonWingInk; ctx.lineWidth = 0.65; ctx.stroke(wp);
+      ctx.strokeStyle = p.dragonWingInk; ctx.lineWidth = 0.6; ctx.stroke(wp);
     }
-    ctx.strokeStyle = p.dragonBody; ctx.lineWidth = 2.2;
-    ctx.stroke(makePath('M 30 14 L 30 37'));
-    ctx.fillStyle = p.dragonBody; ctx.beginPath(); ctx.arc(30, 12, 3.2, 0, TAU); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.88)';
-    ctx.beginPath(); ctx.arc(28.8, 11.2, 1.0, 0, TAU); ctx.arc(31.2, 11.2, 1.0, 0, TAU); ctx.fill();
+
+    // 圆润珠光胸部
+    var thorG = ctx.createRadialGradient(36, 17, 1, 36.5, 18.5, 6);
+    thorG.addColorStop(0, '#c8faf6');
+    thorG.addColorStop(0.55, '#62cdd4');
+    thorG.addColorStop(1, p.dragonBody);
+    ctx.fillStyle = thorG;
+    ctx.beginPath(); ctx.ellipse(36.5, 18.5, 5.4, 3.8, -0.1, 0, TAU); ctx.fill();
+    ctx.strokeStyle = p.dragonWingInk; ctx.lineWidth = 0.65; ctx.stroke();
+
+    // 萌系大眼小脑袋（翠蓝渐变复眼 + 双星高光点）
+    var headG = ctx.createRadialGradient(43.5, 16.5, 0.8, 44, 17.5, 4.8);
+    headG.addColorStop(0, '#e6fffa');
+    headG.addColorStop(0.5, '#5cc8d4');
+    headG.addColorStop(1, '#2d7a94');
+    ctx.fillStyle = headG;
+    ctx.beginPath(); ctx.arc(44, 17.5, 4.3, 0, TAU); ctx.fill();
+    // 亮晶晶大复眼
+    ctx.fillStyle = '#204d66';
+    ctx.beginPath(); ctx.ellipse(45.2, 16.8, 2.6, 3.1, 0.15, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.arc(44.5, 15.6, 1.15, 0, TAU); ctx.arc(46.1, 17.8, 0.55, 0, TAU); ctx.fill();
+    // 淡淡萌系粉颊点
+    ctx.fillStyle = 'rgba(255, 180, 198, 0.55)';
+    ctx.beginPath(); ctx.arc(43.0, 19.6, 1.1, 0, TAU); ctx.fill();
   }
 
   function drawGinkgo(ctx, p) {
@@ -670,49 +704,68 @@
   }
 
   function drawSnowmanBody(ctx, p) {
+    // 柔和雪丘底座
     var mound = makePath('M 10 116 C 24 106, 72 106, 86 116 C 88 121, 8 121, 10 116 Z');
     var mg = ctx.createLinearGradient(48, 106, 48, 122);
     mg.addColorStop(0, p.ridgeTop); mg.addColorStop(1, p.ridgeMid);
     ctx.fillStyle = mg; ctx.fill(mound);
     ctx.strokeStyle = p.snowmanInk; ctx.lineWidth = 0.75; ctx.stroke(mound);
 
-    ctx.strokeStyle = p.twig; ctx.lineWidth = 2.1;
-    ctx.stroke(makePath('M 26 78 L 8 64 M 14 69 L 10 60 M 70 78 L 88 64 M 82 69 L 86 60'));
+    // 树枝小手 + 暖萌珊瑚小红手套
+    ctx.strokeStyle = p.twig; ctx.lineWidth = 2.1; ctx.lineCap = 'round';
+    ctx.stroke(makePath('M 26 78 L 11 66 M 70 78 L 85 66'));
+    ctx.fillStyle = p.scarfA;
+    ctx.beginPath(); ctx.ellipse(9.5, 64.5, 4.2, 3.4, -0.5, 0, TAU); ctx.ellipse(86.5, 64.5, 4.2, 3.4, 0.5, 0, TAU); ctx.fill();
+    ctx.fillStyle = p.scarfStripe;
+    ctx.beginPath(); ctx.ellipse(12.2, 66.8, 2.2, 1.3, 0.7, 0, TAU); ctx.ellipse(83.8, 66.8, 2.2, 1.3, -0.7, 0, TAU); ctx.fill();
 
-    drawSnowball(ctx, p, 48, 92, 24, 21);
-    drawSnowball(ctx, p, 48, 56, 17.8, 16.8);
+    // 圆滚滚二次元 Q 版雪球身体与脑袋
+    drawSnowball(ctx, p, 48, 92, 24.5, 21.5);
+    drawSnowball(ctx, p, 48, 56.5, 18.2, 17.2);
 
+    // 两颗缝线小纽扣
     ctx.fillStyle = '#5a6e8c';
-    ctx.beginPath(); ctx.arc(48, 84, 2.0, 0, TAU); ctx.arc(48, 95, 2.0, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(48, 84, 2.2, 0, TAU); ctx.arc(48, 95, 2.2, 0, TAU); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.beginPath(); ctx.arc(47.3, 83.4, 0.7, 0, TAU); ctx.arc(47.3, 94.4, 0.7, 0, TAU); ctx.fill();
 
-    // 二次元大亮眼 + 星点高光 + 淡粉斜线腮红
-    ctx.fillStyle = '#2d405e';
-    ctx.beginPath(); ctx.arc(41.2, 53.5, 2.6, 0, TAU); ctx.arc(54.8, 53.5, 2.6, 0, TAU); ctx.fill();
+    // 二次元大亮眼 (41.2, 54.0) & (54.8, 54.0) + 星点高光 + 淡粉斜线腮红
+    ctx.fillStyle = '#2a3d5c';
+    ctx.beginPath(); ctx.arc(41.2, 54.0, 2.8, 0, TAU); ctx.arc(54.8, 54.0, 2.8, 0, TAU); ctx.fill();
     ctx.fillStyle = '#ffffff';
-    ctx.beginPath(); ctx.arc(40.3, 52.5, 1.0, 0, TAU); ctx.arc(53.9, 52.5, 1.0, 0, TAU);
-    ctx.arc(42.2, 54.6, 0.45, 0, TAU); ctx.arc(55.8, 54.6, 0.45, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.arc(40.2, 52.9, 1.1, 0, TAU); ctx.arc(53.8, 52.9, 1.1, 0, TAU);
+    ctx.arc(42.2, 55.1, 0.5, 0, TAU); ctx.arc(55.8, 55.1, 0.5, 0, TAU); ctx.fill();
 
     ctx.fillStyle = p.blush;
-    ctx.beginPath(); ctx.ellipse(37, 58.2, 3.4, 1.9, 0, 0, TAU); ctx.ellipse(59, 58.2, 3.4, 1.9, 0, 0, TAU); ctx.fill();
-    ctx.strokeStyle = 'rgba(232,124,146,0.45)'; ctx.lineWidth = 0.65;
-    ctx.stroke(makePath('M 35.8 59 L 36.8 57.4 M 37.6 59 L 38.6 57.4 M 57.8 59 L 58.8 57.4 M 59.6 59 L 60.6 57.4'));
+    ctx.beginPath(); ctx.ellipse(36.8, 58.6, 3.6, 2.0, 0, 0, TAU); ctx.ellipse(59.2, 58.6, 3.6, 2.0, 0, 0, TAU); ctx.fill();
+    ctx.strokeStyle = 'rgba(232,124,146,0.48)'; ctx.lineWidth = 0.65;
+    ctx.stroke(makePath('M 35.6 59.4 L 36.6 57.8 M 37.4 59.4 L 38.4 57.8 M 57.8 59.4 L 58.8 57.8 M 59.6 59.4 L 60.6 57.8'));
 
-    ctx.fillStyle = p.carrot; ctx.fill(makePath('M 48 55.5 L 56.5 58.0 L 48 60.0 Z'));
-    ctx.strokeStyle = '#5a7090'; ctx.lineWidth = 1.05; ctx.stroke(makePath('M 44.5 62.2 Q 48 65 51.5 62.2'));
+    // 圆润小胡萝卜鼻 + 甜美小猫嘴
+    ctx.fillStyle = p.carrot;
+    ctx.fill(makePath('M 48 56.0 Q 54 56.8, 56.2 58.0 Q 54 59.5, 48 60.0 Z'));
+    ctx.fillStyle = 'rgba(255,244,224,0.65)';
+    ctx.beginPath(); ctx.ellipse(50.5, 57.4, 1.6, 0.55, 0.15, 0, TAU); ctx.fill();
+    ctx.strokeStyle = '#526888'; ctx.lineWidth = 1.05; ctx.lineCap = 'round';
+    ctx.stroke(makePath('M 44.4 62.2 Q 46.2 64.4 48 62.6 Q 49.8 64.4 51.6 62.2'));
 
-    // 淡雅毛线帽
-    var hat = makePath('M 31 44 C 33 27, 63 27, 65 44 Z');
-    var hg = ctx.createLinearGradient(32, 28, 64, 44);
-    hg.addColorStop(0, '#a2c2ec'); hg.addColorStop(1, p.hatMain);
+    // 淡雅针织毛线帽（细柔竖纹 + 蓬松毛绒帽檐 + 顶端绒球）
+    var hat = makePath('M 30.5 44 C 32.5 26.5, 63.5 26.5, 65.5 44 Z');
+    var hg = ctx.createLinearGradient(32, 27, 64, 44);
+    hg.addColorStop(0, '#b2d0f6'); hg.addColorStop(0.55, p.hatMain); hg.addColorStop(1, '#7a9ed2');
     ctx.fillStyle = hg; ctx.fill(hat);
+    ctx.strokeStyle = 'rgba(255,255,255,0.38)'; ctx.lineWidth = 0.8;
+    ctx.stroke(makePath('M 39 42 Q 41 34, 44 29.5 M 48 42 L 48 28.5 M 57 42 Q 55 34, 52 29.5'));
     ctx.strokeStyle = p.snowmanInk; ctx.lineWidth = 0.8; ctx.stroke(hat);
 
-    var brim = makePath('M 29 43 C 29 39, 67 39, 67 43 C 67 47, 29 47, 29 43 Z');
+    var brim = makePath('M 28.5 43.2 C 28.5 39.2, 67.5 39.2, 67.5 43.2 C 67.5 47.4, 28.5 47.4, 28.5 43.2 Z');
     ctx.fillStyle = p.hatTrim; ctx.fill(brim); ctx.stroke(brim);
-    ctx.fillStyle = p.hatTrim; ctx.beginPath(); ctx.arc(48, 25, 5.2, 0, TAU); ctx.fill(); ctx.stroke();
+    // 蓬松顶端毛球 + 柔白高光
+    ctx.fillStyle = p.hatTrim; ctx.beginPath(); ctx.arc(48, 25.0, 5.4, 0, TAU); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.beginPath(); ctx.arc(46.4, 23.4, 1.8, 0, TAU); ctx.fill();
 
     // 脖颈围巾环（尾端由 scenes.js Verlet 绳索物理实时飘动）
-    var neck = makePath('M 33 68 C 40 72, 56 72, 63 68 C 65 73, 56 77, 48 77 C 40 77, 31 73, 33 68 Z');
+    var neck = makePath('M 32.5 68.2 C 40 72.5, 56 72.5, 63.5 68.2 C 65.5 73.2, 56 77.5, 48 77.5 C 40 77.5, 30.5 73.2, 32.5 68.2 Z');
     var ng = ctx.createLinearGradient(33, 68, 63, 76);
     ng.addColorStop(0, p.scarfA); ng.addColorStop(1, p.scarfB);
     ctx.fillStyle = ng; ctx.fill(neck);
