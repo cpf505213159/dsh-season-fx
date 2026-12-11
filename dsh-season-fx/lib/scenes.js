@@ -56,9 +56,17 @@
     };
   }
 
-  /* ---------- 共享日夜天幕、弦月、星辰、流星、彩虹与极光渲染器 ---------- */
+  /* ---------- 共享日夜天幕、太阳光斑、体积雾团、弦月、星辰、流星、彩虹与极光渲染器 ---------- */
+  var SUN_FLARES = [
+    { dist: -0.22, size: 54, a: 0.055, col: '255,250,234' },
+    { dist: 0.36,  size: 26, a: 0.032, col: '204,238,255' },
+    { dist: 0.92,  size: 62, a: 0.052, col: '255,244,218' },
+    { dist: 1.48,  size: 42, a: 0.048, col: '255,232,216' }
+  ];
+
   function createSkySystem() {
     var stars = [];
+    var fogPuffs = [];
     var meteor = null;
     var meteorTimer = rand(10, 18);
 
@@ -88,13 +96,38 @@
           tint: i % 3 === 0 ? '#fff6db' : (i % 3 === 1 ? '#dcecff' : '#f4e6ff')
         });
       }
+      // 离屏缓存漂移云雾团（借鉴 greywen/web-weather FogPuff，分布在边缘避免压暗正文）
+      fogPuffs = [];
+      var minDim = Math.min(s.width, s.height);
+      for (var fi = 0; fi < 10; fi++) {
+        var zf = Math.random();
+        var topBand = fi < 5;
+        fogPuffs.push({
+          x: rand(s.left - 120, s.right + 120),
+          y: topBand ? rand(s.top - 20, s.top + s.height * 0.20) : rand(s.bottom - s.height * 0.22, s.bottom + 40),
+          r: clamp(minDim * (0.18 + zf * 0.26), 110, 290),
+          sp: (12 + zf * 20) * (fi % 2 === 0 ? 1 : 0.72),
+          a: 0.06 + Math.random() * 0.09,
+          ph: rand(0, TAU)
+        });
+      }
       meteor = null;
       meteorTimer = rand(10, 18);
     }
 
-    function update(dt, st, cloudCover) {
+    function update(dt, st, cloudCover, windAmt) {
       var dn = getDayNight(st);
       var s = st.layout.stage;
+      if (!st.reducedMotion) {
+        var wPush = (windAmt || 0) * 58;
+        for (var fi = 0; fi < fogPuffs.length; fi++) {
+          var fp = fogPuffs[fi];
+          fp.x += (fp.sp + wPush) * dt;
+          fp.y += Math.sin(st.time * 0.65 + fp.ph) * 3.5 * dt;
+          if (fp.x - fp.r > s.right + 60) fp.x = s.left - fp.r - 40;
+          else if (fp.x + fp.r < s.left - 80) fp.x = s.right + fp.r + 40;
+        }
+      }
       if (st.reducedMotion) { meteor = null; return; }
       if (meteor) {
         meteor.x += meteor.vx * dt;
@@ -222,7 +255,37 @@
         ctx.fillRect(s.left, s.top, s.width, ch);
       }
 
-      // 3) 淡雅边缘秋雾 / 水雾
+      // 2.5) 白昼晴朗太阳柔晕 + 二次元对角镜头光斑（借鉴 greywen/web-weather SunEffect）
+      var sunVis = dn.sunAlpha * clamp(1 - cloud * 1.15, 0, 1);
+      if (sunVis > 0.04) {
+        var dayProg = clamp((dn.phase - 0.24) / 0.52, 0, 1);
+        var sunX = s.left + s.width * (0.14 + dayProg * 0.72);
+        var sunY = s.top + clamp(118 - Math.sin(dayProg * Math.PI) * 86, 26, 124);
+        ctx.save();
+        ctx.globalCompositeOperation = isDark ? 'lighter' : 'screen';
+        var sr = Math.min(s.width, s.height) * 0.34;
+        var sunG = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, sr);
+        var sunA = sunVis * (isDark ? 0.16 : 0.26);
+        sunG.addColorStop(0, 'rgba(255, 252, 236, ' + sunA + ')');
+        sunG.addColorStop(0.24, 'rgba(255, 244, 214, ' + (sunA * 0.42) + ')');
+        sunG.addColorStop(0.65, 'rgba(255, 236, 200, ' + (sunA * 0.10) + ')');
+        sunG.addColorStop(1, 'rgba(255, 236, 200, 0)');
+        ctx.fillStyle = sunG;
+        ctx.beginPath(); ctx.arc(sunX, sunY, sr, 0, TAU); ctx.fill();
+
+        var cxS = s.left + s.width * 0.5, cyS = s.top + s.height * 0.5;
+        for (var fli = 0; fli < SUN_FLARES.length; fli++) {
+          var fl = SUN_FLARES[fli];
+          var fx = cxS + (cxS - sunX) * fl.dist;
+          var fy = cyS + (cyS - sunY) * fl.dist;
+          ctx.fillStyle = 'rgba(' + fl.col + ',' + (fl.a * sunVis * (isDark ? 0.9 : 1.15)) + ')';
+          ctx.beginPath(); ctx.arc(fx, fy, fl.size, 0, TAU); ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // 3) 淡雅边缘秋雾 / 水雾 + 离屏缓存体积雾团（借鉴 greywen/web-weather FogPuff）
+      var fogStrength = Math.max(fog, clamp((cloud - 0.42) * 0.75, 0, 0.55));
       if (fog > 0.04) {
         var fc = isDark ? [146, 162, 192] : [224, 232, 242];
         var fa = fog * (isDark ? 0.14 : 0.22);
@@ -231,6 +294,21 @@
         fg.addColorStop(1, 'rgba(' + fc[0] + ',' + fc[1] + ',' + fc[2] + ',0)');
         ctx.fillStyle = fg;
         ctx.fillRect(s.left, s.bottom - s.height * 0.36, s.width, s.height * 0.36);
+      }
+      if (fogStrength > 0.04 && st.bank && st.bank.getFogPuff) {
+        var fogTex = st.bank.getFogPuff();
+        if (fogTex) {
+          ctx.save();
+          var baF = ctx.globalAlpha;
+          for (var fpi = 0; fpi < fogPuffs.length; fpi++) {
+            var fp = fogPuffs[fpi];
+            var fop = fp.a * fogStrength * (isDark ? 1.05 : 1.25);
+            if (fop <= 0.008) continue;
+            ctx.globalAlpha = baF * clamp(fop, 0, 0.28);
+            ctx.drawImage(fogTex.canvas, fp.x - fp.r, fp.y - fp.r, fp.r * 2, fp.r * 2);
+          }
+          ctx.restore();
+        }
       }
 
       // 4) 冬夜晴空柔丝极光带（多层柔光描边，丝滑无硬边）
@@ -693,7 +771,7 @@
       prevPhase = curPhase;
       wind.setSustained(rm ? 0 : clamp((wv.wind - 0.14) * 0.85, 0, 0.82));
       wind.update(dt, st.time, s.width);
-      sky.update(dt, st, wv.cloudCover);
+      sky.update(dt, st, wv.cloudCover, wv.wind);
 
       if (!rm && wv.wind > 0.52 && Math.random() < dt * 1.4 && ribbons.length < 3) {
         ribbons.push({ x: s.left - 180, y: rand(s.top + s.height * 0.16, s.top + s.height * 0.72), len: rand(180, 290), amp: rand(16, 28), vx: rand(380, 500), a: rand(0.30, 0.54) });
@@ -1051,11 +1129,51 @@
       ctx.restore();
     }
 
+    function onTyping(xNorm) {
+      if (!lastState || lastState.reducedMotion) return;
+      var comp = lastState.layout.composer;
+      if (!comp) return;
+      var pal = getPalette(lastState, 'spring');
+      var tx = comp.left + comp.radius + clamp(xNorm, 0.06, 0.94) * Math.max(20, comp.width - comp.radius * 2);
+      // 敲字时输入框顶边轻迸 2~3 粒柔光花粉与 1 片小樱瓣
+      for (var i = 0; i < 3; i++) {
+        if (motes.length < 88) {
+          motes.push({ x: tx + rand(-14, 14), y: comp.top - 2, vx: rand(-34, 34), vy: rand(-62, -24), life: 0, max: rand(1.1, 1.9), sz: rand(5, 9), col: i % 2 ? pal.moteA : pal.moteB, ph: rand(0, TAU), seed: rand(0, 99) });
+        }
+      }
+      if (petals.length < 96 && Math.random() < 0.65) {
+        petals.push({ x: tx + rand(-10, 10), y: comp.top - 3, z: 0.96, vx: rand(-32, 42), vy: rand(-78, -42), rot: rand(0, TAU), rs: rand(-3, 3), spin: rand(0, TAU), ss: rand(4, 6), kind: Math.random() < 0.7 ? 'petal1' : 'petal2', sz: rand(0.46, 0.64) });
+      }
+      if (glints.length < 20) {
+        glints.push({ x: tx + rand(-8, 8), y: comp.top - 4, life: 0.55, max: 0.55, sz: rand(5, 8), col: pal.sparkle });
+      }
+    }
+
+    function onSend() {
+      if (!lastState || lastState.reducedMotion) return;
+      var comp = lastState.layout.composer;
+      var s = lastState.layout.stage;
+      wind.triggerSurge(0.55, s.width);
+      if (comp) {
+        for (var r = rested.length - 1; r >= 0; r--) {
+          var rp = rested[r];
+          var rx = comp.left + rp.tNorm * comp.width;
+          petals.push({ x: rx, y: comp.top - 3, z: 1, vx: rand(40, 110), vy: rand(-90, -40), rot: rp.rot, rs: rand(-3, 3), spin: 0, ss: rand(4, 6.5), kind: rp.kind, sz: rp.sc });
+        }
+        rested.length = 0;
+      }
+    }
+
+    function getAudioState() {
+      return { rain: weather.values.precip * 0.65, wind: weather.values.wind * 0.78 };
+    }
+
     function resize(st) { buildScenery(st); sky.init(st); }
 
     return {
-      init: init, resize: resize, update: update, renderBack: renderBack, renderFront: renderFront, triggerEvent: triggerEvent,
-      getDebugState: function () { return { weatherPhase: weather.getPhase(), petals: petals.length, butterflies: butterflies.length, swallows: swallows.length }; }
+      init: init, resize: resize, update: update, renderBack: renderBack, renderFront: renderFront,
+      triggerEvent: triggerEvent, onTyping: onTyping, onSend: onSend, getAudioState: getAudioState,
+      getDebugState: function () { return { weatherPhase: weather.getPhase(), petals: petals.length, butterflies: butterflies.length, swallows: swallows.length, rested: rested.length }; }
     };
   }
 
@@ -1125,6 +1243,7 @@
       }
       lightning = { main: mainPts, branches: branches, life: 0.68, max: 0.68 };
       flashAlpha = 0.22; // 柔和云层瞬闪，兼具戏剧感又不刺眼
+      if (lastState && typeof lastState.onLightning === 'function') lastState.onLightning();
     }
 
     function init(st) {
@@ -1232,7 +1351,7 @@
 
       wind.setSustained(rm ? 0 : clamp((wv.wind - 0.1) * 0.95, 0, 0.9));
       wind.update(dt, st.time, s.width);
-      sky.update(dt, st, wv.cloudCover);
+      sky.update(dt, st, wv.cloudCover, wv.wind);
 
       // 雷暴雨阶段自动触发分叉闪电与偶发云层远闪
       if (rm) {
@@ -1579,6 +1698,28 @@
       }
     }
 
+    function onTyping(xNorm) {
+      if (!lastState || lastState.reducedMotion) return;
+      var comp = lastState.layout.composer;
+      if (!comp) return;
+      var tx = comp.left + comp.radius + clamp(xNorm, 0.06, 0.94) * Math.max(20, comp.width - comp.radius * 2);
+      addRipple(tx, comp.top + 1, rand(11, 18), 3);
+    }
+
+    function onSend() {
+      if (!lastState || lastState.reducedMotion) return;
+      var comp = lastState.layout.composer;
+      if (!comp) return;
+      for (var i = 0; i < 4; i++) {
+        var tx = comp.left + comp.radius + ((i + 0.5) / 4) * Math.max(20, comp.width - comp.radius * 2);
+        addRipple(tx, comp.top + 1, rand(14, 22), 2);
+      }
+    }
+
+    function getAudioState() {
+      return { rain: rainIntensity, wind: weather.values.wind };
+    }
+
     function resize(st) {
       lastState = st; ripples = []; splashes = [];
       sky.init(st);
@@ -1597,7 +1738,8 @@
     }
 
     return {
-      init: init, resize: resize, update: update, renderBack: renderBack, renderFront: renderFront, triggerEvent: triggerEvent,
+      init: init, resize: resize, update: update, renderBack: renderBack, renderFront: renderFront,
+      triggerEvent: triggerEvent, onTyping: onTyping, onSend: onSend, getAudioState: getAudioState,
       getDebugState: function () {
         return {
           weatherPhase: weather.getPhase(),
@@ -1790,7 +1932,7 @@
         }
       }
       wind.update(dt, st.time, s.width);
-      sky.update(dt, st, wv.cloudCover);
+      sky.update(dt, st, wv.cloudCover, wv.wind);
 
       // 大风吹起输入框上沿停留的落叶
       if (gust > 0.58 && settled.length > 0 && Math.random() < dt * 4.5) {
@@ -1989,12 +2131,43 @@
       drawMoteParticles(ctx, st, motes, isDark, 1);
     }
 
+    function onTyping(xNorm) {
+      if (!lastState || lastState.reducedMotion) return;
+      var comp = lastState.layout.composer;
+      if (!comp) return;
+      var pal = getPalette(lastState, 'autumn');
+      var tx = comp.left + comp.radius + clamp(xNorm, 0.06, 0.94) * Math.max(20, comp.width - comp.radius * 2);
+      for (var i = 0; i < 4 && flecks.length < 56; i++) {
+        flecks.push({ x: tx + rand(-14, 14), y: comp.top - 2, vx: rand(-46, 66), vy: rand(-78, -28), r: rand(1.4, 2.8), rot: rand(0, TAU), col: i % 2 ? pal.ginkgoA : pal.mapleB, life: rand(0.6, 1.2), max: 1.2 });
+      }
+    }
+
+    function onSend() {
+      if (!lastState || lastState.reducedMotion) return;
+      var comp = lastState.layout.composer;
+      var s = lastState.layout.stage;
+      wind.triggerSurge(0.65, s.width);
+      if (comp && settled.length > 0) {
+        var take = Math.min(3, settled.length);
+        for (var i = 0; i < take; i++) {
+          var lifted = settled.shift();
+          var lx = comp.left + comp.radius + lifted.tNorm * Math.max(20, comp.width - comp.radius * 2);
+          leaves.push({ x: lx, y: comp.top - 4, z: 1, vx: rand(110, 210), vy: rand(-88, -36), rot: lifted.rot, vr: rand(2.2, 4.2), flipPh: rand(0, TAU), flipSpd: 3.4, sz: lifted.scale, alpha: 0.92, kind: lifted.kind });
+        }
+      }
+    }
+
+    function getAudioState() {
+      return { rain: weather.values.precip * 0.55, wind: gust };
+    }
+
     function resize(st) { buildScenery(st); sky.init(st); }
 
     return {
-      init: init, resize: resize, update: update, renderBack: renderBack, renderFront: renderFront, triggerEvent: triggerEvent,
+      init: init, resize: resize, update: update, renderBack: renderBack, renderFront: renderFront,
+      triggerEvent: triggerEvent, onTyping: onTyping, onSend: onSend, getAudioState: getAudioState,
       getDebugState: function () {
-        return { weatherPhase: weather.getPhase(), gust: gust, settledLeaves: settled.length, geeseCount: geese ? geese.birds.length : 0, ribbons: ribbons.length };
+        return { weatherPhase: weather.getPhase(), gust: gust, settledLeaves: settled.length, flecks: flecks.length, geeseCount: geese ? geese.birds.length : 0, ribbons: ribbons.length };
       }
     };
   }
@@ -2006,7 +2179,7 @@
     var wind = NS.art.createWindField({ baseMean: 10, surgeMax: 160, sustainedMax: 240 });
     var weather = NS.art.createWeatherSystem('winter');
     var sky = createSkySystem();
-    var trees = [], crystals = [], dust = [], bokeh = [], stars = [], shakePuffs = [], ribbons = [];
+    var trees = [], crystals = [], dust = [], bokeh = [], stars = [], shakePuffs = [], ribbons = [], snowPile = [];
     var drawList = [], scarfNodes = [];
     var frostLevel = 0.55, blizzardIntensity = 0, prevPhase = 'snow';
     var shakeTimer = 7, shakeAmt = 0, snowmanX = 0, lastState = null;
@@ -2082,6 +2255,11 @@
       blizzardIntensity = 0;
       wind.setSustained(0);
       shakeTimer = rand(6, 11); shakeAmt = 0; shakePuffs = []; ribbons = [];
+      // 初始输入框微雪堆积（借鉴 greywen/web-weather SnowPile，限高 <= 11px 绝不挡字）
+      snowPile = [];
+      for (var sp0 = 0; sp0 < 22; sp0++) {
+        snowPile.push({ tNorm: rand(0.03, 0.97), r: rand(3.2, 6.2), life: rand(0.7, 1.0) });
+      }
       initScarf(snowmanX + 9, s.bottom - 48);
     }
 
@@ -2160,17 +2338,39 @@
         }
       }
       wind.update(dt, st.time, s.width);
-      sky.update(dt, st, wv.cloudCover);
+      sky.update(dt, st, wv.cloudCover, wv.wind);
 
       frostLevel = Math.min(1, frostLevel + dt * (0.045 + blizzardIntensity * 0.09));
       snowmanX = resolveCornerAnchor(st.layout, true, 82).x;
+      var comp = st.layout.composer;
+      var dn = getDayNight(st);
+
+      // 动态积雪微融物理（借鉴 greywen/web-weather：晴朗白昼缓慢微融，飘雪/暴风雪自动堆厚）
+      var meltRate = (dn.daylight > 0.58 && blizzardIntensity < 0.12 && weather.getPhase() === 'clear_frost') ? 0.035 : 0.004;
+      for (var pi = snowPile.length - 1; pi >= 0; pi--) {
+        snowPile[pi].life -= dt * meltRate;
+        if (snowPile[pi].life <= 0.05) snowPile.splice(pi, 1);
+      }
 
       for (var i = 0; i < crystals.length; i++) {
-        var c = crystals[i], wv = wind.at(c.x, c.y, st.time, s.width);
+        var c = crystals[i], wvC = wind.at(c.x, c.y, st.time, s.width);
         c.rot += c.vr * (1 + blizzardIntensity * 1.8) * dt * mul;
-        c.vx = lerp(c.vx, wv[0] * c.z * (0.65 + blizzardIntensity * 0.65), dt * 1.8);
+        c.vx = lerp(c.vx, wvC[0] * c.z * (0.65 + blizzardIntensity * 0.65), dt * 1.8);
         c.vy = lerp(c.vy, (26 + blizzardIntensity * 48) * c.z, dt * 1.5);
+        var prevY = c.y;
         c.x += c.vx * dt * mul; c.y += c.vy * dt * mul;
+        // 雪花落在输入框上沿时形成圆润动态小雪包
+        if (!rm && comp && prevY <= comp.top && c.y >= comp.top &&
+            c.x > comp.left + comp.radius && c.x < comp.right - comp.radius && Math.random() < (0.42 + blizzardIntensity * 0.35)) {
+          if (snowPile.length >= 110) snowPile.shift();
+          snowPile.push({
+            tNorm: (c.x - (comp.left + comp.radius)) / Math.max(20, comp.width - comp.radius * 2),
+            r: rand(3.5, 6.8),
+            life: 1.0
+          });
+          crystals[i] = spawnCrystal(s, false);
+          continue;
+        }
         if (c.y > s.bottom + 24 || c.x > s.right + 60) crystals[i] = spawnCrystal(s, false);
       }
 
@@ -2253,6 +2453,20 @@
       rg.addColorStop(0, pal.ridgeTop); rg.addColorStop(0.75, pal.ridgeMid); rg.addColorStop(1, pal.ridgeShadow);
       ctx.fillStyle = rg; ctx.fill();
       ctx.strokeStyle = pal.frostStroke; ctx.lineWidth = 0.8; ctx.stroke();
+
+      // 动态实时堆积的小雪包层（严格限高 <= 11px，打字可踩散）
+      if (snowPile.length) {
+        ctx.fillStyle = pal.ridgeTop;
+        ctx.beginPath();
+        for (var pi = 0; pi < snowPile.length; pi++) {
+          var pf = snowPile[pi];
+          var px = left + pf.tNorm * w;
+          var pr = Math.min(8.5, pf.r * pf.life);
+          ctx.moveTo(px + pr, y + 1);
+          ctx.arc(px, y + 1, pr, Math.PI, 0);
+        }
+        ctx.fill();
+      }
 
       for (var k = 0; k < 4; k++) {
         var sx = left + w * (0.14 + k * 0.24);
@@ -2387,6 +2601,47 @@
       }
     }
 
+    function onTyping(xNorm) {
+      if (!lastState || lastState.reducedMotion) return;
+      var comp = lastState.layout.composer;
+      if (!comp) return;
+      var left = comp.left + Math.min(comp.radius, 18) * 0.45;
+      var w = Math.max(40, (comp.right - Math.min(comp.radius, 18) * 0.45) - left);
+      var tn = clamp(xNorm, 0.06, 0.94);
+      var tx = left + tn * w;
+      // 踩雪微交互：局部压散附近积雪并向上迸出晶莹雪粉
+      for (var pi = snowPile.length - 1; pi >= 0; pi--) {
+        if (Math.abs(snowPile[pi].tNorm - tn) < 0.06) {
+          snowPile[pi].life -= 0.35;
+          if (snowPile[pi].life <= 0.12) snowPile.splice(pi, 1);
+        }
+      }
+      for (var sp = 0; sp < 5 && shakePuffs.length < 64; sp++) {
+        shakePuffs.push({ x: tx + rand(-14, 14), y: comp.top - 2, vx: rand(-48, 48), vy: rand(-74, -26), r: rand(1.4, 3.0), life: rand(0.42, 0.78), maxLife: 0.78 });
+      }
+    }
+
+    function onSend() {
+      if (!lastState || lastState.reducedMotion) return;
+      var comp = lastState.layout.composer;
+      var s = lastState.layout.stage;
+      wind.triggerSurge(0.7, s.width);
+      if (comp) {
+        // 发送消息时一阵清风吹散部分堆积雪粉
+        for (var pi = snowPile.length - 1; pi >= 0; pi--) {
+          if (Math.random() < 0.45) snowPile.splice(pi, 1);
+        }
+        for (var i = 0; i < 10 && shakePuffs.length < 64; i++) {
+          var sx = rand(comp.left + 20, comp.right - 20);
+          shakePuffs.push({ x: sx, y: comp.top - 3, vx: rand(45, 130), vy: rand(-72, -24), r: rand(1.5, 3.1), life: rand(0.5, 0.9), maxLife: 0.9 });
+        }
+      }
+    }
+
+    function getAudioState() {
+      return { rain: 0, wind: clamp(0.14 + blizzardIntensity * 0.86, 0, 1) };
+    }
+
     function resize(st) {
       lastState = st;
       sky.init(st);
@@ -2396,13 +2651,16 @@
     }
 
     return {
-      init: init, resize: resize, update: update, renderBack: renderBack, renderFront: renderFront, triggerEvent: triggerEvent,
+      init: init, resize: resize, update: update, renderBack: renderBack, renderFront: renderFront,
+      triggerEvent: triggerEvent, onTyping: onTyping, onSend: onSend, getAudioState: getAudioState,
       getDebugState: function () {
         return {
           weatherPhase: weather.getPhase(),
           frostLevel: frostLevel,
           blizzardIntensity: blizzardIntensity,
           aurora: weather.values.aurora,
+          snowPile: snowPile.length,
+          shakePuffs: shakePuffs.length,
           snowmanX: snowmanX,
           crystals: crystals.length
         };

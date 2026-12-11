@@ -641,3 +641,75 @@ test('v5: DayNightCycle & WeatherSystem drive full dawn/day/dusk/night transitio
 
   SFX.unmount()
 })
+
+test('v6: Typing & send micro-interactions, dynamic snowPile, FogPuff texture, and procedural Web Audio lifecycle', () => {
+  const env = createMockEnv({ width: 1440, height: 900, dpr: 2 })
+  const { document } = env
+
+  const comp = document.createElement('div')
+  comp.setAttribute('class', 'composer')
+  comp._rect = { left: 270, top: 752, right: 1170, bottom: 874, width: 900, height: 122 }
+  comp._computedStyle.borderRadius = '18px'
+  document.body.appendChild(comp)
+
+  const ta = document.createElement('textarea')
+  ta._rect = { left: 286, top: 764, right: 1154, bottom: 822, width: 868, height: 58 }
+  comp.appendChild(ta)
+
+  env.runFile(join(LIB_DIR, 'art.js'))
+  env.runFile(join(LIB_DIR, 'dom.js'))
+  env.runFile(join(LIB_DIR, 'scenes.js'))
+  env.runFile(join(LIB_DIR, 'season-fx.js'))
+
+  // 1) SpriteBank.getFogPuff caches 128x128 offscreen radial puff
+  const bank = env.window.__DSH_SEASON_FX__.art.createSpriteBank('light', 2)
+  const fog1 = bank.getFogPuff()
+  assert.ok(fog1 && fog1.canvas && fog1.w === 128 && fog1.h === 128)
+  assert.equal(bank.getFogPuff(), fog1)
+
+  // 2) ControlPill audio toggle button exists (inline styles only, starts muted)
+  const SFX = env.window.SeasonFX
+  SFX.mount({ season: 'winter', theme: 'light', controls: true, persist: false })
+  assert.equal(SFX.getState().audio, false, 'audio must start muted by default')
+  const audioBtn = document.querySelector('[data-action="audio"]')
+  assert.ok(audioBtn, 'ControlPill must include audio mute/unmute button')
+  audioBtn.click()
+  assert.equal(SFX.getState().audio, true, 'clicking audio button must toggle audio state')
+  audioBtn.click()
+  assert.equal(SFX.getState().audio, false)
+
+  // 3) Winter dynamic snowPile + typing snow-scatter + send sweep
+  const wiBefore = SFX.instance.scene.getDebugState()
+  assert.ok(wiBefore.snowPile > 10, 'winter must initialize dynamic composer snowPile')
+  SFX.triggerTyping(0.5)
+  const wiAfterType = SFX.instance.scene.getDebugState()
+  assert.ok(wiAfterType.shakePuffs > wiBefore.shakePuffs, 'winter typing must kick up snow puffs')
+  SFX.triggerSend()
+  assert.ok(SFX.instance.scene.getDebugState().shakePuffs >= wiAfterType.shakePuffs, 'winter send must sweep snow powder')
+
+  // 4) Summer typing creates ripples + lightning triggers thunder when audio enabled
+  SFX.setSeason('summer')
+  SFX.setAudioEnabled(true)
+  const suBefore = SFX.instance.scene.getDebugState()
+  SFX.triggerTyping(0.4)
+  assert.ok(SFX.instance.scene.getDebugState().ripples > suBefore.ripples, 'summer typing must ripple composer droplets')
+  SFX.triggerEvent('storm')
+  assert.ok(SFX.instance.audio.getThunderCount() >= 1, 'summer storm lightning must trigger procedural thunder when audio is on')
+
+  // 5) Autumn typing creates golden flecks + send lifts settled leaves
+  SFX.setSeason('autumn')
+  const auBefore = SFX.instance.scene.getDebugState()
+  SFX.triggerTyping(0.35)
+  assert.ok(SFX.instance.scene.getDebugState().flecks > auBefore.flecks, 'autumn typing must burst golden flecks')
+  SFX.triggerSend()
+  assert.ok(SFX.instance.scene.getDebugState().settledLeaves < auBefore.settledLeaves, 'autumn send must lift settled leaves')
+
+  // 6) Spring typing + send lifts rested petals
+  SFX.setSeason('spring')
+  const spBefore = SFX.instance.scene.getDebugState()
+  assert.ok(spBefore.rested > 0)
+  SFX.triggerSend()
+  assert.equal(SFX.instance.scene.getDebugState().rested, 0, 'spring send must lift rested petals off composer')
+
+  SFX.unmount()
+})

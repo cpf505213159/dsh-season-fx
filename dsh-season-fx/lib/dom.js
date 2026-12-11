@@ -437,6 +437,7 @@
     var state = {
       season: opts.season || 'auto',
       enabled: opts.enabled !== false,
+      audio: !!opts.audio,
       theme: opts.theme === 'dark' ? 'dark' : 'light',
       expanded: false
     };
@@ -523,6 +524,25 @@
       })(PILL_ITEMS[i]);
     }
 
+    var audioBtn = doc.createElement('button');
+    audioBtn.setAttribute('type', 'button');
+    audioBtn.setAttribute('data-action', 'audio');
+    var as = audioBtn.style;
+    as.border = '0';
+    as.cursor = 'pointer';
+    as.padding = '5px 7px';
+    as.borderRadius = '999px';
+    as.fontSize = '12px';
+    as.lineHeight = '1';
+    as.transition = 'background 0.2s ease, color 0.2s ease';
+    audioBtn.addEventListener('click', function (ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      state.audio = !state.audio;
+      if (typeof opts.onAudio === 'function') opts.onAudio(state.audio);
+      applyStyles();
+    });
+    panel.appendChild(audioBtn);
+
     var toggleBtn = doc.createElement('button');
     toggleBtn.setAttribute('type', 'button');
     toggleBtn.setAttribute('data-action', 'toggle');
@@ -572,6 +592,15 @@
           : (dark ? '#cbd5e6' : '#535b67');
       }
 
+      audioBtn.textContent = state.audio ? '🔊' : '🔇';
+      audioBtn.setAttribute('title', state.audio ? '关闭天气白噪音与雷声' : '开启轻柔天气白噪音与雷声');
+      audioBtn.style.background = state.audio
+        ? (dark ? 'rgba(130, 178, 255, 0.24)' : 'rgba(43, 51, 64, 0.12)')
+        : 'transparent';
+      audioBtn.style.color = state.audio
+        ? (dark ? '#e8f2ff' : '#2b3340')
+        : (dark ? '#9fb0c8' : '#737c89');
+
       toggleBtn.textContent = state.enabled ? '隐藏' : '开启';
       toggleBtn.style.background = state.enabled ? 'transparent' : (dark ? 'rgba(255,255,255,0.12)' : 'rgba(43,51,64,0.08)');
       toggleBtn.style.color = dark ? '#9fb0c8' : '#737c89';
@@ -594,6 +623,7 @@
         if (!next) return;
         if (next.season !== undefined) state.season = next.season;
         if (next.enabled !== undefined) state.enabled = !!next.enabled;
+        if (next.audio !== undefined) state.audio = !!next.audio;
         if (next.theme !== undefined) state.theme = next.theme === 'dark' ? 'dark' : 'light';
         applyStyles();
       },

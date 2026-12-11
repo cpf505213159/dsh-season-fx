@@ -839,6 +839,23 @@
         this._fx[k] = entry;
         return entry;
       },
+      // 离屏缓存柔光云雾团纹理（借鉴 greywen/web-weather FogPuff）
+      getFogPuff: function () {
+        var k = 'fog:' + this.theme;
+        if (this._fx[k]) return this._fx[k];
+        var s = 128, built = makeCanvas(s, s, 1);
+        var c = this.theme === 'dark' ? '156,176,208' : '226,234,244';
+        var g = built.ctx.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+        g.addColorStop(0, 'rgba(' + c + ',0.95)');
+        g.addColorStop(0.42, 'rgba(' + c + ',0.62)');
+        g.addColorStop(0.74, 'rgba(' + c + ',0.22)');
+        g.addColorStop(1, 'rgba(' + c + ',0)');
+        built.ctx.fillStyle = g;
+        built.ctx.fillRect(0, 0, s, s);
+        var entry = { canvas: built.canvas, w: s, h: s };
+        this._fx[k] = entry;
+        return entry;
+      },
       rebuild: function (nextTheme, nextDpr) {
         this.theme = nextTheme === 'dark' ? 'dark' : 'light';
         this.dpr = Math.min(Math.max(Number(nextDpr) || this.dpr || 1, 1), 2);
@@ -1058,6 +1075,209 @@
     };
   }
 
+  /* ---------- 纯浏览器 Web Audio 程序合成天气音效（借鉴 greywen/web-weather，默认静音） ---------- */
+  function createWeatherAudio() {
+    var ctx = null;
+    var masterGain = null;
+    var rainNode = null;
+    var windNode = null;
+    var noiseBuf = null;
+    var enabled = false;
+    var suspended = false;
+    var thunderCount = 0;
+
+    function getAudioCtor() {
+      return global.AudioContext || global.webkitAudioContext || null;
+    }
+
+    function ensureNoiseBuffer(ac) {
+      if (noiseBuf) return noiseBuf;
+      var len = Math.max(1, Math.floor(ac.sampleRate * 2));
+      var buf = ac.createBuffer(1, len, ac.sampleRate);
+      var d = buf.getChannelData(0);
+      for (var i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      noiseBuf = buf;
+      return buf;
+    }
+
+    function makeLoopingChannel(ac, filterType, freq, q) {
+      var src = ac.createBufferSource();
+      src.buffer = ensureNoiseBuffer(ac);
+      src.loop = true;
+      var flt = ac.createBiquadFilter();
+      flt.type = filterType;
+      flt.frequency.value = freq;
+      flt.Q.value = q;
+      var gn = ac.createGain();
+      gn.gain.value = 0;
+      src.connect(flt);
+      flt.connect(gn);
+      gn.connect(masterGain);
+      src.start();
+      return { src: src, flt: flt, gain: gn };
+    }
+
+    function ensureGraph() {
+      if (ctx) return true;
+      var Ctor = getAudioCtor();
+      if (!Ctor) return false;
+      try {
+        ctx = new Ctor();
+        masterGain = ctx.createGain();
+        masterGain.gain.value = 0.24; // 轻柔不扰人的背景音量
+        masterGain.connect(ctx.destination);
+        rainNode = makeLoopingChannel(ctx, 'bandpass', 1150, 0.75);
+        windNode = makeLoopingChannel(ctx, 'lowpass', 320, 1.2);
+        return true;
+      } catch (e) {
+        ctx = null;
+        return false;
+      }
+    }
+
+    function buildSnapBuffer(ac, dur) {
+      var sr = ac.sampleRate, len = Math.max(1, Math.ceil(sr * dur));
+      var buf = ac.createBuffer(2, len, sr);
+      for (var ch = 0; ch < 2; ch++) {
+        var d = buf.getChannelData(ch), prev = 0;
+        for (var i = 0; i < len; i++) {
+          var t = i / sr, w = Math.random() * 2 - 1;
+          var edge = w - prev * 0.98; prev = w;
+          var env = Math.exp(-t * 140);
+          var sp = Math.random() < 0.02 ? (Math.random() * 2 - 1) * 1.8 * Math.exp(-t * 110) : 0;
+          d[i] = Math.tanh((edge * 2.0 + sp) * env * 1.6);
+        }
+      }
+      return buf;
+    }
+
+    function buildCrackBuffer(ac, dur) {
+      var sr = ac.sampleRate, len = Math.max(1, Math.ceil(sr * dur));
+      var buf = ac.createBuffer(2, len, sr);
+      for (var ch = 0; ch < 2; ch++) {
+        var d = buf.getChannelData(ch), hp = 0, pw = 0, lo = 0;
+        for (var i = 0; i < len; i++) {
+          var t = i / sr, w = Math.random() * 2 - 1;
+          hp = 0.985 * (hp + w - pw); pw = w;
+          var imp = Math.random() < (t < 0.015 ? 0.30 : t < 0.06 ? 0.10 : 0.02) ? (Math.random() * 2 - 1) * 1.9 : 0;
+          var hiss = hp * Math.exp(-t * 50) * 1.4;
+          lo = lo + 0.012 * (w - lo);
+          d[i] = Math.tanh((imp + hiss + lo * Math.exp(-t * 14) * 0.35) * (ch ? 0.94 : 1.0));
+        }
+      }
+      return buf;
+    }
+
+    function buildSubBassBuffer(ac, dur) {
+      var sr = ac.sampleRate, len = Math.max(1, Math.ceil(sr * dur));
+      var buf = ac.createBuffer(1, len, sr), d = buf.getChannelData(0), ph = 0;
+      for (var i = 0; i < len; i++) {
+        var t = i / sr, freq = 78 * Math.exp(-t * 0.85) + 26;
+        ph += (TAU * freq) / sr;
+        var env = Math.exp(-t * 1.35);
+        d[i] = (Math.sin(ph) * 0.72 + Math.sin(ph * 2) * 0.18 + Math.sin(ph * 0.5) * 0.28) * env;
+      }
+      return buf;
+    }
+
+    function buildRumbleBuffer(ac, dur) {
+      var sr = ac.sampleRate, len = Math.max(1, Math.ceil(sr * dur));
+      var buf = ac.createBuffer(2, len, sr);
+      for (var ch = 0; ch < 2; ch++) {
+        var d = buf.getChannelData(ch), br = 0, drift = 0.016 + Math.random() * 0.008;
+        for (var i = 0; i < len; i++) {
+          var t = i / sr, w = Math.random() * 2 - 1;
+          br = (br + drift * w) / (1 + drift);
+          var mod = (0.5 + 0.5 * Math.sin(t * 2.2 + ch)) * (0.5 + 0.5 * Math.sin(t * 0.75 + ch * 2.6));
+          var env = Math.pow(Math.max(0, 1 - t / dur), 1.5);
+          d[i] = Math.tanh(br * 28 * env * mod);
+        }
+      }
+      return buf;
+    }
+
+    function playOneShot(buf, when, vol, filterFreq) {
+      if (!ctx || !masterGain) return;
+      try {
+        var s = ctx.createBufferSource();
+        s.buffer = buf;
+        var g = ctx.createGain();
+        g.gain.value = vol;
+        if (filterFreq) {
+          var f = ctx.createBiquadFilter();
+          f.type = 'lowpass'; f.frequency.value = filterFreq;
+          s.connect(f); f.connect(g);
+        } else {
+          s.connect(g);
+        }
+        g.connect(masterGain);
+        s.start(when);
+      } catch (e) {}
+    }
+
+    return {
+      isEnabled: function () { return enabled; },
+      getThunderCount: function () { return thunderCount; },
+      setEnabled: function (b) {
+        enabled = !!b;
+        if (enabled) {
+          if (ensureGraph() && ctx && ctx.state === 'suspended' && ctx.resume) {
+            try { ctx.resume(); } catch (e) {}
+          }
+        } else if (ctx && masterGain) {
+          try {
+            var now = ctx.currentTime;
+            if (rainNode) rainNode.gain.gain.setTargetAtTime(0, now, 0.15);
+            if (windNode) windNode.gain.gain.setTargetAtTime(0, now, 0.15);
+            if (ctx.suspend) ctx.suspend();
+          } catch (e) {}
+        }
+        return enabled;
+      },
+      setPaused: function (p) {
+        suspended = !!p;
+        if (!ctx) return;
+        try {
+          if (suspended && ctx.suspend) ctx.suspend();
+          else if (!suspended && enabled && ctx.resume) ctx.resume();
+        } catch (e) {}
+      },
+      update: function (dt, rainLevel, windLevel) {
+        if (!enabled || suspended || !ctx || !rainNode || !windNode) return;
+        try {
+          var now = ctx.currentTime;
+          var r = Math.max(0, Math.min(1, rainLevel || 0));
+          var w = Math.max(0, Math.min(1, windLevel || 0));
+          rainNode.gain.gain.setTargetAtTime(r * 0.24, now, 0.35);
+          rainNode.flt.frequency.setTargetAtTime(900 + r * 650, now, 0.4);
+          windNode.gain.gain.setTargetAtTime(w > 0.12 ? (w - 0.12) * 0.28 : 0, now, 0.45);
+          windNode.flt.frequency.setTargetAtTime(220 + w * 420, now, 0.45);
+        } catch (e) {}
+      },
+      playThunder: function () {
+        if (!enabled || suspended) return false;
+        thunderCount++;
+        if (!ensureGraph() || !ctx) return true;
+        try {
+          // 光速先至、声速稍后：0.16s~0.42s 自然延迟 + 四段物理雷声合成
+          var t0 = ctx.currentTime + 0.16 + Math.random() * 0.26;
+          playOneShot(buildSnapBuffer(ctx, 0.08), t0, 0.26, 4200);
+          playOneShot(buildCrackBuffer(ctx, 0.32), t0 + 0.02, 0.32, 2600);
+          playOneShot(buildSubBassBuffer(ctx, 1.4), t0 + 0.06, 0.45, 180);
+          playOneShot(buildRumbleBuffer(ctx, 3.2), t0 + 0.14, 0.38, 320);
+        } catch (e) {}
+        return true;
+      },
+      destroy: function () {
+        enabled = false;
+        try { if (rainNode) rainNode.src.stop(); } catch (e) {}
+        try { if (windNode) windNode.src.stop(); } catch (e) {}
+        try { if (ctx && ctx.close) ctx.close(); } catch (e) {}
+        ctx = null; masterGain = null; rainNode = null; windNode = null; noiseBuf = null;
+      }
+    };
+  }
+
   NS.art = {
     PALETTES: PALETTES,
     SPRITE_KEYS: SPRITE_KEYS,
@@ -1065,6 +1285,7 @@
     createWindField: createWindField,
     createDayNightCycle: createDayNightCycle,
     createWeatherSystem: createWeatherSystem,
+    createWeatherAudio: createWeatherAudio,
     createSpriteBank: createSpriteBank
   };
 })(typeof window !== 'undefined' ? window : globalThis);

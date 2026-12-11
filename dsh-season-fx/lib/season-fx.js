@@ -81,13 +81,40 @@
       time: 0
     };
     this.dayNight = null;
+    this.audio = null;
     this.dayNightCycleSeconds = opts.dayNightCycleSeconds || 210;
     this.initialTimeOfDay = opts.timeOfDay !== undefined ? opts.timeOfDay : null;
+    this._lastTypeMs = 0;
+    this._typeStep = 0;
 
     this._onTick = this._tick.bind(this);
     this._onVis = this._vis.bind(this);
     this._onResize = this._resize.bind(this);
     this._onRmChange = this._rmChange.bind(this);
+    this._onInput = this._handleInput.bind(this);
+    this._onKeyDown = this._handleKeyDown.bind(this);
+  }
+
+  function isEditableComposerTarget(el) {
+    if (!el || el.nodeType !== 1) return false;
+    var tag = (el.tagName || '').toUpperCase();
+    if (tag === 'TEXTAREA') return true;
+    if (tag === 'INPUT') {
+      var tp = (el.getAttribute && el.getAttribute('type')) || 'text';
+      return tp === 'text' || tp === 'search' || tp === '' || tp === 'email';
+    }
+    if (el.isContentEditable) return true;
+    if (el.getAttribute && (el.getAttribute('contenteditable') === 'true' || el.getAttribute('role') === 'textbox')) return true;
+    return false;
+  }
+
+  function resolveEventTarget(ev) {
+    if (!ev) return null;
+    if (typeof ev.composedPath === 'function') {
+      var path = ev.composedPath();
+      if (path && path.length) return path[0];
+    }
+    return ev.target || null;
   }
 
   Engine.prototype.resolvedSeason = function () {
@@ -150,6 +177,12 @@
       if (this.initialTimeOfDay !== null) this.dayNight.setPhase(this.initialTimeOfDay);
       this.state.dayNight = this.dayNight.getState();
     }
+    if (art.createWeatherAudio) {
+      this.audio = art.createWeatherAudio();
+    }
+    this.state.onLightning = function () {
+      if (self.audio) self.audio.playThunder();
+    };
 
     this._syncCanvasSize();
     this.scene = scenes.createScene(this.resolvedSeason());
@@ -160,15 +193,19 @@
       this.pill = dom.createControlPill({
         season: this.season,
         enabled: this.enabled,
+        audio: this.audio ? this.audio.isEnabled() : false,
         theme: this.state.theme,
         position: this.pillPosition,
         onSeason: function (nextSeason) { self.setSeason(nextSeason); },
-        onToggle: function (nextEnabled) { self.setEnabled(nextEnabled); }
+        onToggle: function (nextEnabled) { self.setEnabled(nextEnabled); },
+        onAudio: function (nextAudio) { self.setAudioEnabled(nextAudio); }
       });
     }
 
     global.addEventListener('resize', this._onResize, { passive: true });
     global.document.addEventListener('visibilitychange', this._onVis);
+    global.document.addEventListener('input', this._onInput, true);
+    global.document.addEventListener('keydown', this._onKeyDown, true);
 
     try {
       if (global.matchMedia) {
@@ -223,9 +260,42 @@
   Engine.prototype._vis = function () {
     if (global.document && global.document.hidden) {
       this._stop();
+      if (this.audio) this.audio.setPaused(true);
     } else if (this.enabled) {
       this._start();
+      if (this.audio) this.audio.setPaused(false);
     }
+  };
+
+  Engine.prototype._handleInput = function (ev) {
+    if (!this.enabled || this.state.reducedMotion || !this.scene) return;
+    var el = resolveEventTarget(ev);
+    if (!isEditableComposerTarget(el)) return;
+    var now = global.performance ? global.performance.now() : Date.now();
+    if (now - this._lastTypeMs < 50) return;
+    this._lastTypeMs = now;
+
+    // 沿当前行光标位置从左到右温和扫过输入框顶边
+    var xNorm = 0.5;
+    if (typeof el.value === 'string') {
+      var pos = typeof el.selectionStart === 'number' ? el.selectionStart : el.value.length;
+      var before = el.value.slice(0, pos);
+      var lastNl = before.lastIndexOf('\n');
+      var col = lastNl >= 0 ? (before.length - lastNl - 1) : before.length;
+      xNorm = 0.08 + ((col % 42) / 42) * 0.84;
+    } else {
+      this._typeStep = (this._typeStep + 1) % 24;
+      xNorm = 0.1 + (this._typeStep / 24) * 0.8;
+    }
+    this.triggerTyping(xNorm);
+  };
+
+  Engine.prototype._handleKeyDown = function (ev) {
+    if (!this.enabled || this.state.reducedMotion || !this.scene || !ev) return;
+    if (ev.key !== 'Enter' || ev.shiftKey || ev.ctrlKey || ev.altKey || ev.metaKey || ev.isComposing) return;
+    var el = resolveEventTarget(ev);
+    if (!isEditableComposerTarget(el)) return;
+    this.triggerSend();
   };
 
   Engine.prototype._start = function () {
@@ -261,7 +331,13 @@
       if (this.prevScene) this.prevScene.update(dt, this.state);
       if (this.fade >= 1) this.prevScene = null;
     }
-    if (this.scene) this.scene.update(dt, this.state);
+    if (this.scene) {
+      this.scene.update(dt, this.state);
+      if (this.audio && typeof this.scene.getAudioState === 'function') {
+        var as = this.scene.getAudioState();
+        this.audio.update(dt, as.rain, as.wind);
+      }
+    }
 
     this._render();
     this.raf = global.requestAnimationFrame(this._onTick);
@@ -328,8 +404,28 @@
     this.canvas.style.opacity = this.enabled ? '1' : '0';
     if (this.enabled && (!global.document || !global.document.hidden)) {
       this._start();
+      if (this.audio) this.audio.setPaused(false);
     } else {
       this._stop();
+      if (this.audio) this.audio.setPaused(true);
+    }
+  };
+
+  Engine.prototype.setAudioEnabled = function (b) {
+    var next = this.audio ? this.audio.setEnabled(!!b) : false;
+    if (this.pill) this.pill.update({ audio: next });
+    return next;
+  };
+
+  Engine.prototype.triggerTyping = function (xNorm) {
+    if (this.enabled && this.scene && typeof this.scene.onTyping === 'function') {
+      this.scene.onTyping(typeof xNorm === 'number' ? xNorm : 0.5);
+    }
+  };
+
+  Engine.prototype.triggerSend = function () {
+    if (this.enabled && this.scene && typeof this.scene.onSend === 'function') {
+      this.scene.onSend();
     }
   };
 
@@ -362,6 +458,7 @@
       theme: this.themeMode,
       resolvedTheme: this.state.theme,
       enabled: this.enabled,
+      audio: this.audio ? this.audio.isEnabled() : false,
       reducedMotion: this.state.reducedMotion,
       dayNight: dn ? { phase: dn.phase, period: dn.period, nightness: dn.nightness } : null,
       weather: dbg ? (dbg.weatherPhase || null) : null,
@@ -374,8 +471,13 @@
     if (this.anchor) { this.anchor.stop(); this.anchor = null; }
     if (this.themeDetector) { this.themeDetector.stop(); this.themeDetector = null; }
     if (this.pill) { this.pill.destroy(); this.pill = null; }
+    if (this.audio) { this.audio.destroy(); this.audio = null; }
     global.removeEventListener('resize', this._onResize);
-    if (global.document) global.document.removeEventListener('visibilitychange', this._onVis);
+    if (global.document) {
+      global.document.removeEventListener('visibilitychange', this._onVis);
+      global.document.removeEventListener('input', this._onInput, true);
+      global.document.removeEventListener('keydown', this._onKeyDown, true);
+    }
     if (this.rmMql && this.rmMql.removeEventListener) {
       try { this.rmMql.removeEventListener('change', this._onRmChange); } catch (e) {}
     }
@@ -399,6 +501,9 @@
     setEnabled: function (b) { if (inst) inst.setEnabled(b); },
     setTheme: function (t) { if (inst) inst.setTheme(t); },
     setTimeOfDay: function (v) { if (inst) inst.setTimeOfDay(v); },
+    setAudioEnabled: function (b) { return inst ? inst.setAudioEnabled(b) : false; },
+    triggerTyping: function (xNorm) { if (inst) inst.triggerTyping(xNorm); },
+    triggerSend: function () { if (inst) inst.triggerSend(); },
     triggerEvent: function (name) { if (inst) inst.triggerEvent(name); },
     getState: function () { return inst ? inst.getState() : null; },
     unmount: function () { if (inst) { inst.unmount(); inst = null; } },
