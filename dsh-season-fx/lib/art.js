@@ -894,8 +894,9 @@
   function createDayNightCycle(opts) {
     opts = opts || {};
     var cycleSeconds = Math.max(20, Number(opts.cycleSeconds) || 210); // 默认 3.5 分钟走完一轮日夜
-    var speed = Number(opts.speed) || 1;
-    var phase = typeof opts.initialPhase === 'number' ? ((opts.initialPhase % 1) + 1) % 1 : 0.38;
+    var speed = (opts.speed !== undefined && isFinite(Number(opts.speed)) && Number(opts.speed) >= 0) ? Number(opts.speed) : 1;
+    var initP = Number(opts.initialPhase);
+    var phase = (opts.initialPhase !== undefined && isFinite(initP)) ? ((initP % 1) + 1) % 1 : 0.38;
 
     function compute(p) {
       var k0 = DAY_NIGHT_KEYS[0], k1 = DAY_NIGHT_KEYS[1];
@@ -955,15 +956,16 @@
       setPhase: function (val) {
         if (typeof val === 'string' && DAY_NIGHT_PRESETS[val] !== undefined) {
           phase = DAY_NIGHT_PRESETS[val];
-        } else if (typeof val === 'number' && !isNaN(val)) {
-          phase = ((val % 1) + 1) % 1;
+        } else if (val !== null && val !== undefined && val !== '') {
+          var num = Number(val);
+          if (isFinite(num)) phase = ((num % 1) + 1) % 1;
         }
         state = compute(phase);
         this.state = state;
         return state;
       },
       setSpeed: function (mult) {
-        if (typeof mult === 'number' && mult >= 0 && !isNaN(mult)) speed = mult;
+        if (typeof mult === 'number' && mult >= 0 && isFinite(mult)) speed = mult;
       },
       getState: function () { return state; }
     };
@@ -1082,9 +1084,25 @@
     var rainNode = null;
     var windNode = null;
     var noiseBuf = null;
+    var thunderCache = null;
+    var suspendTimer = null;
     var enabled = false;
     var suspended = false;
     var thunderCount = 0;
+    var lastRain = -1;
+    var lastWind = -1;
+    var updateAcc = 0;
+
+    function safePromise(p) {
+      if (p && typeof p.catch === 'function') p.catch(function () {});
+    }
+
+    function clearSuspendTimer() {
+      if (suspendTimer) {
+        try { global.clearTimeout(suspendTimer); } catch (e) {}
+        suspendTimer = null;
+      }
+    }
 
     function getAudioCtor() {
       return global.AudioContext || global.webkitAudioContext || null;
@@ -1196,11 +1214,12 @@
       return buf;
     }
 
-    function playOneShot(buf, when, vol, filterFreq) {
-      if (!ctx || !masterGain) return;
+    function playOneShot(buf, when, vol, filterFreq, rate) {
+      if (!ctx || !masterGain || !buf) return;
       try {
         var s = ctx.createBufferSource();
         s.buffer = buf;
+        if (rate && s.playbackRate) s.playbackRate.value = rate;
         var g = ctx.createGain();
         g.gain.value = vol;
         if (filterFreq) {
@@ -1215,39 +1234,71 @@
       } catch (e) {}
     }
 
+    function ensureThunderCache(ac) {
+      if (thunderCache) return thunderCache;
+      thunderCache = {
+        snap: buildSnapBuffer(ac, 0.08),
+        crack: buildCrackBuffer(ac, 0.30),
+        sub: buildSubBassBuffer(ac, 1.35),
+        rumble: buildRumbleBuffer(ac, 3.0)
+      };
+      return thunderCache;
+    }
+
     return {
       isEnabled: function () { return enabled; },
       getThunderCount: function () { return thunderCount; },
       setEnabled: function (b) {
-        enabled = !!b;
-        if (enabled) {
-          if (ensureGraph() && ctx && ctx.state === 'suspended' && ctx.resume) {
-            try { ctx.resume(); } catch (e) {}
+        clearSuspendTimer();
+        var want = !!b;
+        if (want) {
+          if (!ensureGraph()) {
+            enabled = false;
+            return false;
           }
-        } else if (ctx && masterGain) {
-          try {
-            var now = ctx.currentTime;
-            if (rainNode) rainNode.gain.gain.setTargetAtTime(0, now, 0.15);
-            if (windNode) windNode.gain.gain.setTargetAtTime(0, now, 0.15);
-            if (ctx.suspend) ctx.suspend();
-          } catch (e) {}
+          enabled = true;
+          lastRain = -1; lastWind = -1;
+          if (!suspended && ctx && ctx.state === 'suspended' && ctx.resume) {
+            try { safePromise(ctx.resume()); } catch (e) {}
+          }
+        } else {
+          enabled = false;
+          if (ctx && masterGain) {
+            try {
+              var now = ctx.currentTime;
+              if (rainNode) rainNode.gain.gain.setTargetAtTime(0, now, 0.07);
+              if (windNode) windNode.gain.gain.setTargetAtTime(0, now, 0.07);
+              if (ctx.suspend && global.setTimeout) {
+                suspendTimer = global.setTimeout(function () {
+                  suspendTimer = null;
+                  if (!enabled && ctx && ctx.suspend) {
+                    try { safePromise(ctx.suspend()); } catch (e) {}
+                  }
+                }, 240);
+              }
+            } catch (e) {}
+          }
         }
         return enabled;
       },
       setPaused: function (p) {
+        clearSuspendTimer();
         suspended = !!p;
         if (!ctx) return;
         try {
-          if (suspended && ctx.suspend) ctx.suspend();
-          else if (!suspended && enabled && ctx.resume) ctx.resume();
+          if (suspended && ctx.suspend) safePromise(ctx.suspend());
+          else if (!suspended && enabled && ctx.resume) safePromise(ctx.resume());
         } catch (e) {}
       },
       update: function (dt, rainLevel, windLevel) {
         if (!enabled || suspended || !ctx || !rainNode || !windNode) return;
+        updateAcc += dt || 0.016;
+        var r = Math.max(0, Math.min(1, rainLevel || 0));
+        var w = Math.max(0, Math.min(1, windLevel || 0));
+        if (updateAcc < 0.14 && Math.abs(r - lastRain) < 0.012 && Math.abs(w - lastWind) < 0.012) return;
+        updateAcc = 0; lastRain = r; lastWind = w;
         try {
           var now = ctx.currentTime;
-          var r = Math.max(0, Math.min(1, rainLevel || 0));
-          var w = Math.max(0, Math.min(1, windLevel || 0));
           rainNode.gain.gain.setTargetAtTime(r * 0.24, now, 0.35);
           rainNode.flt.frequency.setTargetAtTime(900 + r * 650, now, 0.4);
           windNode.gain.gain.setTargetAtTime(w > 0.12 ? (w - 0.12) * 0.28 : 0, now, 0.45);
@@ -1256,24 +1307,27 @@
       },
       playThunder: function () {
         if (!enabled || suspended) return false;
+        if (!ensureGraph() || !ctx) return false;
         thunderCount++;
-        if (!ensureGraph() || !ctx) return true;
         try {
-          // 光速先至、声速稍后：0.16s~0.42s 自然延迟 + 四段物理雷声合成
+          // 复用预生成雷声缓存 + 微调音高，零主线程分配卡顿
+          var tc = ensureThunderCache(ctx);
+          var rate = 0.88 + Math.random() * 0.24;
           var t0 = ctx.currentTime + 0.16 + Math.random() * 0.26;
-          playOneShot(buildSnapBuffer(ctx, 0.08), t0, 0.26, 4200);
-          playOneShot(buildCrackBuffer(ctx, 0.32), t0 + 0.02, 0.32, 2600);
-          playOneShot(buildSubBassBuffer(ctx, 1.4), t0 + 0.06, 0.45, 180);
-          playOneShot(buildRumbleBuffer(ctx, 3.2), t0 + 0.14, 0.38, 320);
+          playOneShot(tc.snap, t0, 0.26, 4200, rate);
+          playOneShot(tc.crack, t0 + 0.02, 0.32, 2600, rate);
+          playOneShot(tc.sub, t0 + 0.06, 0.45, 180, 0.92 + Math.random() * 0.16);
+          playOneShot(tc.rumble, t0 + 0.14, 0.38, 320, 0.90 + Math.random() * 0.20);
         } catch (e) {}
         return true;
       },
       destroy: function () {
+        clearSuspendTimer();
         enabled = false;
         try { if (rainNode) rainNode.src.stop(); } catch (e) {}
         try { if (windNode) windNode.src.stop(); } catch (e) {}
-        try { if (ctx && ctx.close) ctx.close(); } catch (e) {}
-        ctx = null; masterGain = null; rainNode = null; windNode = null; noiseBuf = null;
+        try { if (ctx && ctx.close) safePromise(ctx.close()); } catch (e) {}
+        ctx = null; masterGain = null; rainNode = null; windNode = null; noiseBuf = null; thunderCache = null;
       }
     };
   }

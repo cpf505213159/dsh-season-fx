@@ -33,12 +33,12 @@ function loadEngine() {
   }
 }
 
-// 桌面端引导：自建 script、吞 onerror，路由不在时静默失败（对齐 whale-widget issue #154 的经验）
+// 桌面端引导：自建 script、吞 onerror，由脚本末尾 AUTOMOUNT 一次性挂载（避免 onload 重复挂载）
 const DESKTOP_BOOT_TEXT =
   '(function(){try{var d=document.body||document.head||document.documentElement;if(!d)return;' +
-  'if(window.SeasonFX){try{window.SeasonFX.mount({season:"auto"})}catch(e){}return;}' +
+  'if(window.SeasonFX){if(!window.SeasonFX.instance){try{window.SeasonFX.mount({season:"auto"})}catch(e){}}return;}' +
   'var s=document.createElement("script");s.src="' + ROUTE + '";' +
-  's.onerror=function(){};s.onload=function(){try{window.SeasonFX&&window.SeasonFX.mount({season:"auto"})}catch(e){}};' +
+  's.onerror=function(){};' +
   'd.appendChild(s)}catch(e){}})()'
 
 export default {

@@ -116,7 +116,7 @@
       var q = new URLSearchParams(location.search);
       var season = q.get('season') || 'spring';
       var theme = q.get('theme') === 'dark' ? 'dark' : 'light';
-      var bare = !!q.get('bare');
+      var bare = q.get('bare') === '1' || q.get('bare') === 'true';
       var ev = q.get('event') || q.get('weather');
       var tod = q.get('time');
 
@@ -156,6 +156,14 @@
           SeasonFX.setTheme(theme);
           syncButtons();
         });
+      });
+
+      // 当通过右上角悬浮胶囊切换季节时，同步顶部调试栏高亮
+      document.addEventListener('click', function (ev) {
+        if (ev.target && ev.target.closest && ev.target.closest('[data-dsf-ui="1"]')) {
+          var st = SeasonFX.getState();
+          if (st && st.season !== season) { season = st.season; syncButtons(); }
+        }
       });
     })();
   </script>

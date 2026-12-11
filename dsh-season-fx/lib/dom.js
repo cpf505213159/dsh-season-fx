@@ -36,9 +36,13 @@
 
   function parseRgba(str) {
     if (!str || typeof str !== 'string') return null;
-    var m = str.match(/rgba?\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)(?:\s*,\s*(\d+(?:\.\d+)?))?\s*\)/i);
+    // 支持传统 rgba(r, g, b, a) 以及 CSS Color 4 空格写法 rgb(r g b / a)
+    var m = str.match(/rgba?\(\s*(\d+(?:\.\d+)?)\s*[,\s]\s*(\d+(?:\.\d+)?)\s*[,\s]\s*(\d+(?:\.\d+)?)(?:\s*[,\/]\s*(\d+(?:\.\d+)?%?))?\s*\)/i);
     if (!m) return null;
-    var a = m[4] === undefined ? 1 : parseFloat(m[4]);
+    var a = 1;
+    if (m[4] !== undefined) {
+      a = m[4].indexOf('%') !== -1 ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+    }
     return { r: parseFloat(m[1]), g: parseFloat(m[2]), b: parseFloat(m[3]), a: isNaN(a) ? 1 : a };
   }
 
@@ -268,7 +272,7 @@
           bottom: r.bottom,
           width: r.width,
           height: r.height,
-          radius: parseRadius(st) || 14
+          radius: Math.min(parseRadius(st) || 14, r.height * 0.5, 24)
         };
       }
       var stg = findStageContainer(compEl, composer, W, H);
@@ -282,26 +286,48 @@
         bottomRightOccupied: occupied
       };
       lastInfo = info;
+      lastSig = sigOf(info);
       return info;
     }
 
-    function schedule() {
+    function sigOf(info) {
+      return JSON.stringify([
+        info.width, info.height,
+        Math.round(info.stage.left), Math.round(info.stage.width),
+        info.composer ? [Math.round(info.composer.left), Math.round(info.composer.top), Math.round(info.composer.width)] : null,
+        info.bottomRightOccupied
+      ]);
+    }
+
+    function isOwnUiMutation(records) {
+      if (!records || !records.length) return false;
+      for (var i = 0; i < records.length; i++) {
+        var cur = records[i] && records[i].target;
+        var insideUi = false;
+        while (cur && cur !== global.document.body) {
+          if (cur.getAttribute && (cur.getAttribute('data-dsf-ui') === '1' || cur.className === 'dsf-canvas')) {
+            insideUi = true;
+            break;
+          }
+          cur = cur.parentNode;
+        }
+        if (!insideUi) return false;
+      }
+      return true;
+    }
+
+    function schedule(records) {
       if (!running || timer) return;
+      if (Array.isArray(records) && isOwnUiMutation(records)) return;
       timer = global.setTimeout(function () {
         timer = null;
         if (!running) return;
+        var prevSig = lastSig;
         var info = measure();
-        var sig = JSON.stringify([
-          info.width, info.height,
-          Math.round(info.stage.left), Math.round(info.stage.width),
-          info.composer ? [Math.round(info.composer.left), Math.round(info.composer.top), Math.round(info.composer.width)] : null,
-          info.bottomRightOccupied
-        ]);
-        if (sig !== lastSig) {
-          lastSig = sig;
+        if (lastSig !== prevSig) {
           if (typeof onChange === 'function') onChange(info);
         }
-      }, 180);
+      }, 220);
     }
 
     return {
@@ -471,6 +497,8 @@
     rs.transition = 'opacity 0.25s ease, transform 0.25s ease, background 0.25s ease';
     rs.backdropFilter = 'blur(12px)';
     rs.webkitBackdropFilter = 'blur(12px)';
+    rs.maxWidth = 'calc(100vw - 24px)';
+    rs.flexWrap = 'wrap';
     rs.pointerEvents = 'auto';
 
     // 折叠态图标触发钮
@@ -608,11 +636,32 @@
 
     function onEnter() { state.expanded = true; applyStyles(); }
     function onLeave() { state.expanded = false; applyStyles(); }
-    function onBadgeClick() { state.expanded = !state.expanded; applyStyles(); }
+    function onBadgeClick(ev) {
+      if (ev && ev.stopPropagation) ev.stopPropagation();
+      state.expanded = !state.expanded;
+      applyStyles();
+    }
+    function onDocClick(ev) {
+      if (!state.expanded) return;
+      var t = ev && ev.target;
+      while (t) { if (t === root) return; t = t.parentNode; }
+      state.expanded = false;
+      applyStyles();
+    }
+    function onDocKey(ev) {
+      if (state.expanded && ev && ev.key === 'Escape') {
+        state.expanded = false;
+        applyStyles();
+      }
+    }
 
     root.addEventListener('mouseenter', onEnter);
     root.addEventListener('mouseleave', onLeave);
     badge.addEventListener('click', onBadgeClick);
+    if (doc.addEventListener) {
+      doc.addEventListener('click', onDocClick);
+      doc.addEventListener('keydown', onDocKey);
+    }
 
     applyStyles();
     if (doc.body) doc.body.appendChild(root);
@@ -631,6 +680,10 @@
         root.removeEventListener('mouseenter', onEnter);
         root.removeEventListener('mouseleave', onLeave);
         badge.removeEventListener('click', onBadgeClick);
+        if (doc.removeEventListener) {
+          doc.removeEventListener('click', onDocClick);
+          doc.removeEventListener('keydown', onDocKey);
+        }
         if (root.parentNode) root.parentNode.removeChild(root);
       }
     };

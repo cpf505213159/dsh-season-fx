@@ -642,8 +642,40 @@ test('v5: DayNightCycle & WeatherSystem drive full dawn/day/dusk/night transitio
   SFX.unmount()
 })
 
+function installMockAudioContext(win) {
+  let buffersCreated = 0
+  class MockAudioContext {
+    constructor() {
+      this.sampleRate = 44100
+      this.currentTime = 0
+      this.state = 'running'
+      this.destination = {}
+    }
+    createBuffer(ch, len) {
+      buffersCreated++
+      const chans = Array.from({ length: ch }, () => new Float32Array(len))
+      return { getChannelData(i) { return chans[i] } }
+    }
+    createBufferSource() {
+      return { buffer: null, loop: false, playbackRate: { value: 1 }, connect() {}, start() {}, stop() {} }
+    }
+    createBiquadFilter() {
+      return { type: 'lowpass', frequency: { value: 440, setTargetAtTime() {} }, Q: { value: 1 }, connect() {} }
+    }
+    createGain() {
+      return { gain: { value: 1, setTargetAtTime() {} }, connect() {} }
+    }
+    resume() { this.state = 'running'; return Promise.resolve() }
+    suspend() { this.state = 'suspended'; return Promise.resolve() }
+    close() { this.state = 'closed'; return Promise.resolve() }
+  }
+  win.AudioContext = MockAudioContext
+  return () => buffersCreated
+}
+
 test('v6: Typing & send micro-interactions, dynamic snowPile, FogPuff texture, and procedural Web Audio lifecycle', () => {
   const env = createMockEnv({ width: 1440, height: 900, dpr: 2 })
+  const getBufCount = installMockAudioContext(env.window)
   const { document } = env
 
   const comp = document.createElement('div')
@@ -687,14 +719,19 @@ test('v6: Typing & send micro-interactions, dynamic snowPile, FogPuff texture, a
   SFX.triggerSend()
   assert.ok(SFX.instance.scene.getDebugState().shakePuffs >= wiAfterType.shakePuffs, 'winter send must sweep snow powder')
 
-  // 4) Summer typing creates ripples + lightning triggers thunder when audio enabled
+  // 4) Summer typing creates ripples + lightning triggers thunder ONCE (no duplicate on next tick) + caches buffers
   SFX.setSeason('summer')
   SFX.setAudioEnabled(true)
   const suBefore = SFX.instance.scene.getDebugState()
   SFX.triggerTyping(0.4)
   assert.ok(SFX.instance.scene.getDebugState().ripples > suBefore.ripples, 'summer typing must ripple composer droplets')
   SFX.triggerEvent('storm')
-  assert.ok(SFX.instance.audio.getThunderCount() >= 1, 'summer storm lightning must trigger procedural thunder when audio is on')
+  env.stepFrame(16.67)
+  assert.equal(SFX.instance.audio.getThunderCount(), 1, 'storm trigger + next frame must not fire duplicate thunder')
+  const bufsAfterFirst = getBufCount()
+  SFX.triggerEvent('storm')
+  assert.equal(SFX.instance.audio.getThunderCount(), 2)
+  assert.equal(getBufCount(), bufsAfterFirst, 'subsequent thunder strikes must reuse cached AudioBuffers')
 
   // 5) Autumn typing creates golden flecks + send lifts settled leaves
   SFX.setSeason('autumn')
@@ -711,5 +748,51 @@ test('v6: Typing & send micro-interactions, dynamic snowPile, FogPuff texture, a
   SFX.triggerSend()
   assert.equal(SFX.instance.scene.getDebugState().rested, 0, 'spring send must lift rested petals off composer')
 
+  SFX.unmount()
+})
+
+test('QA Regressions: pill radius clamp, CSS Color 4, numeric time strings, NaN guards, and narrow mobile viewports', () => {
+  // 1) Pill-shaped composer (999px radius) clamped & CSS Color 4 space-separated rgb parsed
+  const env = createMockEnv({ width: 320, height: 568, dpr: 2 })
+  const { document } = env
+  const pane = document.createElement('main')
+  pane._rect = { left: 0, top: 0, right: 320, bottom: 568, width: 320, height: 568 }
+  pane._computedStyle.backgroundColor = 'rgb(20 22 28 / 0.9)'
+  document.body.appendChild(pane)
+
+  const pillComp = document.createElement('div')
+  pillComp.setAttribute('data-dsh-composer', '1')
+  pillComp._rect = { left: 16, top: 480, right: 304, bottom: 544, width: 288, height: 64 }
+  pillComp._computedStyle.borderRadius = '999px'
+  pane.appendChild(pillComp)
+
+  env.runFile(join(LIB_DIR, 'art.js'))
+  env.runFile(join(LIB_DIR, 'dom.js'))
+  env.runFile(join(LIB_DIR, 'scenes.js'))
+  env.runFile(join(LIB_DIR, 'season-fx.js'))
+
+  const { createLayoutAnchor, detectTheme } = env.window.__DSH_SEASON_FX__.dom
+  const info = createLayoutAnchor(() => {}).measure()
+  assert.ok(info.composer && info.composer.radius <= 24, `pill composer radius must be clamped <= 24, got ${info.composer?.radius}`)
+  assert.equal(detectTheme(pane), 'dark', 'CSS Color 4 rgb(20 22 28 / 0.9) must resolve to dark theme')
+
+  // 2) DayNightCycle speed: 0 & numeric string setPhase('0.76')
+  const { createDayNightCycle } = env.window.__DSH_SEASON_FX__.art
+  const dn = createDayNightCycle({ speed: 0, initialPhase: 0.44 })
+  dn.update(10, false)
+  assert.ok(Math.abs(dn.getState().phase - 0.44) < 1e-12, 'speed: 0 must not advance phase')
+  dn.setPhase('0.76')
+  assert.equal(dn.getState().period, 'dusk', 'numeric string phase must work for ?time=0.76')
+
+  // 3) Narrow mobile viewport + NaN typing guard across all 4 seasons
+  const SFX = env.window.SeasonFX
+  SFX.mount({ season: 'spring', theme: 'dark', controls: true, persist: false })
+  for (const s of ['spring', 'summer', 'autumn', 'winter']) {
+    SFX.setSeason(s)
+    SFX.triggerTyping(NaN)
+    SFX.triggerSend()
+    for (let i = 0; i < 10; i++) env.stepFrame(16.67)
+  }
+  assert.equal(SFX.setAudioEnabled(true), false, 'without AudioContext, setAudioEnabled(true) must accurately report false')
   SFX.unmount()
 })

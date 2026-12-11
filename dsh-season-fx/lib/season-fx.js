@@ -86,6 +86,8 @@
     this.initialTimeOfDay = opts.timeOfDay !== undefined ? opts.timeOfDay : null;
     this._lastTypeMs = 0;
     this._typeStep = 0;
+    this._rmAcc = 0;
+    this._domReadyCb = null;
 
     this._onTick = this._tick.bind(this);
     this._onVis = this._vis.bind(this);
@@ -132,13 +134,26 @@
   };
 
   Engine.prototype.attach = function () {
-    if (this.canvas || !global.document || !global.document.body) return;
+    if (this.canvas || !global.document) return;
+    if (!global.document.body) {
+      if (!this._domReadyCb && global.document.addEventListener) {
+        var selfWait = this;
+        this._domReadyCb = function () {
+          selfWait._domReadyCb = null;
+          selfWait.attach();
+        };
+        global.document.addEventListener('DOMContentLoaded', this._domReadyCb, { once: true });
+      }
+      return;
+    }
     var art = NS.art;
     var dom = NS.dom;
     var scenes = NS.scenes;
     if (!art || !dom || !scenes) return;
 
     var c = global.document.createElement('canvas');
+    var ctx2d = c.getContext ? c.getContext('2d') : null;
+    if (!ctx2d) return;
     c.className = 'dsf-canvas';
     c.setAttribute('aria-hidden', 'true');
     var s = c.style;
@@ -154,7 +169,7 @@
     global.document.body.appendChild(c);
 
     this.canvas = c;
-    this.ctx = c.getContext('2d');
+    this.ctx = ctx2d;
 
     var self = this;
     this.anchor = dom.createLayoutAnchor(function (nextLayout) {
@@ -267,10 +282,18 @@
     }
   };
 
+  Engine.prototype._isInComposer = function (el) {
+    var comp = this.state.layout && this.state.layout.composer;
+    if (!comp || !el || !el.getBoundingClientRect) return true;
+    var r = el.getBoundingClientRect();
+    if (!r || (r.width === 0 && r.height === 0)) return true;
+    return r.bottom >= comp.top - 28 && r.top <= comp.bottom + 28 && r.right >= comp.left - 28 && r.left <= comp.right + 28;
+  };
+
   Engine.prototype._handleInput = function (ev) {
     if (!this.enabled || this.state.reducedMotion || !this.scene) return;
     var el = resolveEventTarget(ev);
-    if (!isEditableComposerTarget(el)) return;
+    if (!isEditableComposerTarget(el) || !this._isInComposer(el)) return;
     var now = global.performance ? global.performance.now() : Date.now();
     if (now - this._lastTypeMs < 50) return;
     this._lastTypeMs = now;
@@ -294,7 +317,9 @@
     if (!this.enabled || this.state.reducedMotion || !this.scene || !ev) return;
     if (ev.key !== 'Enter' || ev.shiftKey || ev.ctrlKey || ev.altKey || ev.metaKey || ev.isComposing) return;
     var el = resolveEventTarget(ev);
-    if (!isEditableComposerTarget(el)) return;
+    if (!isEditableComposerTarget(el) || !this._isInComposer(el)) return;
+    var txt = typeof el.value === 'string' ? el.value : (el.textContent || '');
+    if (!txt || !txt.trim()) return;
     this.triggerSend();
   };
 
@@ -317,6 +342,16 @@
     var rawDt = (now - this.lastNow) / 1000;
     this.lastNow = now;
     var dt = Math.min(0.05, Math.max(0.001, isNaN(rawDt) ? 0.016 : rawDt));
+    // 减弱动态模式下限频到 ~15fps 节省 GPU 与电量
+    if (this.state.reducedMotion) {
+      this._rmAcc += dt;
+      if (this._rmAcc < 0.066) {
+        this.raf = global.requestAnimationFrame(this._onTick);
+        return;
+      }
+      dt = Math.min(0.08, this._rmAcc);
+      this._rmAcc = 0;
+    }
     this.state.time += dt;
     if (this.dayNight) {
       this.state.dayNight = this.dayNight.update(dt, this.state.reducedMotion);
@@ -385,7 +420,7 @@
     if (this.pill) this.pill.update({ season: this.season });
     var nextResolved = this.resolvedSeason();
     if (this.canvas && NS.scenes && (nextResolved !== prevResolved || !this.scene)) {
-      this.prevScene = this.scene;
+      this.prevScene = this.enabled ? this.scene : null;
       this.scene = NS.scenes.createScene(nextResolved);
       this.scene.init(this.state);
       this.fade = this.prevScene ? 0 : 1;
@@ -419,7 +454,8 @@
 
   Engine.prototype.triggerTyping = function (xNorm) {
     if (this.enabled && this.scene && typeof this.scene.onTyping === 'function') {
-      this.scene.onTyping(typeof xNorm === 'number' ? xNorm : 0.5);
+      var v = (typeof xNorm === 'number' && isFinite(xNorm)) ? xNorm : 0.5;
+      this.scene.onTyping(v);
     }
   };
 
@@ -478,6 +514,10 @@
       global.document.removeEventListener('input', this._onInput, true);
       global.document.removeEventListener('keydown', this._onKeyDown, true);
     }
+    if (this._domReadyCb && global.document && global.document.removeEventListener) {
+      global.document.removeEventListener('DOMContentLoaded', this._domReadyCb);
+      this._domReadyCb = null;
+    }
     if (this.rmMql && this.rmMql.removeEventListener) {
       try { this.rmMql.removeEventListener('change', this._onRmChange); } catch (e) {}
     }
@@ -487,6 +527,10 @@
     this.ctx = null;
     this.scene = null;
     this.prevScene = null;
+    this.dayNight = null;
+    this.state.bank = null;
+    this.state.layout = null;
+    this.state.onLightning = null;
   };
 
   global.SeasonFX = {

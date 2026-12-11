@@ -209,7 +209,8 @@
         ctx.fillRect(s.left, s.top, s.width, spanH);
 
         // 左右画框入夜暗角（让浅色页面也有明显「天黑了」的沉浸夜色，又不压暗中央正文）
-        var sideW = comp ? clamp(comp.left - s.left + 32, 120, s.width * 0.28) : s.width * 0.24;
+        var maxSideW = Math.max(40, s.width * 0.28);
+        var sideW = comp ? Math.min(maxSideW, Math.max(40, comp.left - s.left + 28)) : (s.width * 0.24);
         var edgeA = (isDark ? 0.36 : 0.32) * dn.nightness + (isDark ? 0.14 : 0.12) * dn.duskness;
         if (edgeA > 0.015) {
           var ec = dn.edgeRGB;
@@ -641,22 +642,26 @@
 
       grass = [];
       var comp = st.layout.composer;
-      var zw = comp ? clamp(comp.left - s.left - 12, 150, 280) : Math.min(260, s.width * 0.20);
-      var zones = [[s.left, s.left + zw, true]];
-      if (!st.layout.bottomRightOccupied) zones.push([s.right - zw, s.right, false]);
-      for (var z = 0; z < zones.length; z++) {
-        var a = zones[z][0], b = zones[z][1], leftSide = zones[z][2];
-        var cnt = Math.max(12, Math.round((b - a) / 6.0));
-        for (var i = 0; i < cnt; i++) {
-          var x = rand(a, b);
-          var e = leftSide ? (1 - (x - a) / (b - a)) : ((x - a) / (b - a));
-          var h = rand(26, 74) * (0.44 + 0.72 * e);
-          var roll = Math.random();
-          var fl = roll < 0.08 + 0.14 * e ? (Math.random() < 0.5 ? 'cosmos' : 'blossom') : (roll < 0.34 ? 'clover' : null);
-          grass.push({ x: x, h: h, w: rand(4.0, 7.2), lean: rand(-0.35, 0.35) + (leftSide ? 0.12 : -0.12), ph: rand(0, TAU), tone: Math.random(), fl: fl });
+      var rawZw = comp ? Math.max(0, comp.left - s.left - 8) : Math.min(260, s.width * 0.20);
+      var zw = Math.min(280, rawZw);
+      if (zw >= 28) {
+        var zones = [[s.left, s.left + zw, true]];
+        if (!st.layout.bottomRightOccupied) zones.push([s.right - zw, s.right, false]);
+        for (var z = 0; z < zones.length; z++) {
+          var a = zones[z][0], b = zones[z][1], leftSide = zones[z][2];
+          var spanZ = Math.max(1, b - a);
+          var cnt = Math.max(8, Math.round(spanZ / 6.0));
+          for (var i = 0; i < cnt; i++) {
+            var x = rand(a, b);
+            var e = leftSide ? (1 - (x - a) / spanZ) : ((x - a) / spanZ);
+            var h = rand(26, 74) * (0.44 + 0.72 * e);
+            var roll = Math.random();
+            var fl = roll < 0.08 + 0.14 * e ? (Math.random() < 0.5 ? 'cosmos' : 'blossom') : (roll < 0.34 ? 'clover' : null);
+            grass.push({ x: x, h: h, w: rand(4.0, 7.2), lean: rand(-0.35, 0.35) + (leftSide ? 0.12 : -0.12), ph: rand(0, TAU), tone: Math.random(), fl: fl });
+          }
         }
+        grass.sort(function (p, q) { return p.h - q.h; });
       }
-      grass.sort(function (p, q) { return p.h - q.h; });
     }
 
     function spawnPetal(s, x, y, fromTree) {
@@ -714,8 +719,8 @@
       }
 
       swallows = st.reducedMotion ? [] : [
-        { x: s.left + Math.min(220, s.width * 0.16), y0: s.top + s.height * 0.20, dir: 1, sp: 165, t: 0.4, wt: 0, sc: 1.0, y: s.top + s.height * 0.20, vy: 0 },
-        { x: s.left + Math.min(155, s.width * 0.11), y0: s.top + s.height * 0.24, dir: 1, sp: 158, t: 1.2, wt: 1.9, sc: 0.82, y: s.top + s.height * 0.24, vy: 0 }
+        { x: s.left + Math.min(220, s.width * 0.16), y0: s.top + Math.min(74, s.height * 0.09), dir: 1, sp: 165, t: 0.4, wt: 0, sc: 1.0, y: s.top + Math.min(74, s.height * 0.09), vy: 0 },
+        { x: s.left + Math.min(155, s.width * 0.11), y0: s.top + Math.min(104, s.height * 0.13), dir: 1, sp: 158, t: 1.2, wt: 1.9, sc: 0.82, y: s.top + Math.min(104, s.height * 0.13), vy: 0 }
       ];
       swallowTimer = rand(10, 15);
       ribbons = []; glints = [];
@@ -731,17 +736,20 @@
 
     function triggerEvent(name) {
       if (lastState && lastState.reducedMotion) return;
-      var s = lastState ? lastState.layout.stage : { left: 0, top: 0, width: 1280, height: 800 };
+      var s = lastState ? lastState.layout.stage : { left: 0, top: 0, right: 1280, bottom: 800, width: 1280, height: 800 };
       if (name === 'gust' || name === 'gale' || name === 'blossom_gust') {
         weather.forceState('blossom_gust', true);
+        prevPhase = weather.getPhase();
         wind.triggerSurge(1.0, s.width);
         for (var i = 0; i < 2; i++) {
           ribbons.push({ x: s.left - 140 - i * 180, y: rand(s.top + s.height * 0.16, s.top + s.height * 0.72), len: rand(180, 290), amp: rand(16, 28), vx: rand(380, 500), a: rand(0.32, 0.56) });
         }
       } else if (name === 'drizzle' || name === 'spring_drizzle' || name === 'rain') {
         weather.forceState('spring_drizzle', true);
+        prevPhase = weather.getPhase();
       } else if (name === 'clear') {
         weather.forceState('clear', true);
+        prevPhase = weather.getPhase();
       }
     }
 
@@ -790,12 +798,12 @@
       // 樱瓣与嫩叶物理
       for (var i = petals.length - 1; i >= 0; i--) {
         var p = petals[i];
-        var wv = wind.at(p.x, p.y, st.time, s.width);
+        var pw = wind.at(p.x, p.y, st.time, s.width);
         var flat = Math.abs(Math.cos(p.spin));
-        p.vx += (wv[0] * p.z * 0.88 - p.vx) * (0.9 + flat) * dt;
-        p.vy += (24 * p.z * (1.1 - flat * 0.45) + wv[1] * 0.6 - p.vy) * 1.3 * dt;
+        p.vx += (pw[0] * p.z * 0.88 - p.vx) * (0.9 + flat) * dt;
+        p.vy += (24 * p.z * (1.1 - flat * 0.45) + pw[1] * 0.6 - p.vy) * 1.3 * dt;
         p.vx += Math.sin(p.spin) * 16 * p.z * dt;
-        p.spin += p.ss * dt * (1 + Math.abs(wv[0]) * 0.007) * mul;
+        p.spin += p.ss * dt * (1 + Math.abs(pw[0]) * 0.007) * mul;
         p.rot += p.rs * dt * mul;
         var prevY = p.y;
         p.x += p.vx * dt * mul;
@@ -838,12 +846,16 @@
         }
       }
 
-      // 凤尾彩蝶寻花落脚（入夜或细雨时静静栖息花梢）
+      // 凤尾彩蝶寻花落脚（入夜或细雨时静静栖息花梢，飞舞时洒下珠光鳞粉）
       var restingTime = dn.nightness > 0.62 || wv.precip > 0.35;
       for (var b = 0; b < butterflies.length; b++) {
         var bf = butterflies[b];
-        if (bf.ref >= 0 && bf.ref + 1 < flowerPts.length) { bf.tx = flowerPts[bf.ref]; bf.ty = flowerPts[bf.ref + 1] - 4; }
-        else if (bf.tx === 0) pickButterflyTarget(bf, s);
+        if (bf.ref >= 0) {
+          if (bf.ref + 1 < flowerPts.length) { bf.tx = flowerPts[bf.ref]; bf.ty = flowerPts[bf.ref + 1] - 4; }
+          else { bf.ref = -1; pickButterflyTarget(bf, s); }
+        } else if (bf.tx === 0) {
+          pickButterflyTarget(bf, s);
+        }
         if (bf.mode === 'fly') {
           var dx = bf.tx - bf.x, dy = bf.ty - bf.y, d = Math.hypot(dx, dy) || 1;
           var spd = clamp(d * 1.15, 36, 110) * mul;
@@ -852,6 +864,10 @@
           bf.vy += ((dy / d) * spd + wn2 * 62 * mul - bf.vy) * 2.2 * dt;
           bf.x += bf.vx * dt; bf.y += bf.vy * dt + Math.sin(bf.flap) * 0.55 * mul;
           bf.flap += dt * 15.5 * (rm ? 0.25 : 1);
+          // 飞舞彩蝶洒下细腻珠光鳞粉微粒
+          if (!rm && Math.random() < dt * 4.2 && motes.length < 92) {
+            motes.push({ x: bf.x + rand(-5, 5), y: bf.y + rand(-4, 4), vx: -bf.vx * 0.14 + rand(-8, 8), vy: rand(-6, 12), life: 0, max: rand(0.9, 1.6), sz: rand(4.5, 7.5), col: bf.pal.glow, ph: rand(0, TAU), seed: rand(0, 99) });
+          }
           if (d < 8 && bf.ref >= 0) { bf.mode = 'perch'; bf.timer = rand(2.8, 6.0); }
           else if (d < 22 && bf.ref < 0) pickButterflyTarget(bf, s);
         } else {
@@ -863,23 +879,23 @@
         }
       }
 
-      // 晴空飞燕（仅白昼晴好时出没，入夜与雨天归巢）
+      // 晴空飞燕（稳居高空天幕区，绝不横穿正文；入夜与雨天归巢）
       if (!rm) {
         if (!restingTime) swallowTimer -= dt;
         if (!restingTime && swallowTimer <= 0 && swallows.length === 0) {
           var dir = Math.random() < 0.7 ? 1 : -1;
-          var y0 = s.top + s.height * rand(0.14, 0.26);
+          var y0 = s.top + rand(34, Math.min(108, s.height * 0.13));
           for (var w = 0; w < 2; w++) {
             var sx = dir > 0 ? s.left - 60 - w * 72 : s.right + 60 + w * 72;
-            swallows.push({ x: sx, y0: y0 + w * rand(22, 38), y: y0, vy: 0, dir: dir, sp: rand(160, 205), t: rand(0, 3), wt: rand(0, 5), sc: w ? 0.82 : 1.0 });
+            swallows.push({ x: sx, y0: y0 + w * rand(18, 28), y: y0, vy: 0, dir: dir, sp: rand(160, 205), t: rand(0, 3), wt: rand(0, 5), sc: w ? 0.82 : 1.0 });
           }
           swallowTimer = rand(10, 16);
         }
         for (var swi = swallows.length - 1; swi >= 0; swi--) {
           var sw = swallows[swi];
           sw.t += dt; sw.wt += dt; sw.x += sw.dir * sw.sp * dt;
-          sw.y = sw.y0 + Math.sin(sw.t * 1.35) * 30 + Math.sin(sw.t * 0.6) * 14;
-          sw.vy = Math.cos(sw.t * 1.35) * 30 * 1.35;
+          sw.y = sw.y0 + Math.sin(sw.t * 1.35) * 18 + Math.sin(sw.t * 0.6) * 8;
+          sw.vy = Math.cos(sw.t * 1.35) * 18 * 1.35;
           if (sw.x < s.left - 180 || sw.x > s.right + 180) swallows.splice(swi, 1);
         }
       }
@@ -1229,13 +1245,17 @@
           var bx = x, by = y, bPts = [[bx, by]];
           var bDir = Math.random() < 0.5 ? -1 : 1;
           var segs = 3 + ((Math.random() * 2) | 0);
+          var minBX = onLeft ? s.left + 12 : s.right - margin - 40;
+          var maxBX = onLeft ? s.left + margin + 40 : s.right - 12;
           for (var k = 0; k < segs; k++) {
-            bx += bDir * rand(14, 30) + rand(-6, 6);
+            bx = clamp(bx + bDir * rand(14, 30) + rand(-6, 6), minBX, maxBX);
             by += rand(16, 32);
             bPts.push([bx, by]);
-            // 偶发三级细叉
+            // 偶发三级细叉（严格限制在侧边天空留白内）
             if (k === 1 && branches.length < 4 && Math.random() < 0.42) {
-              branches.push([[bx, by], [bx - bDir * rand(10, 20), by + rand(14, 24)], [bx - bDir * rand(16, 28), by + rand(26, 40)]]);
+              var tx1 = clamp(bx - bDir * rand(10, 20), minBX, maxBX);
+              var tx2 = clamp(bx - bDir * rand(16, 28), minBX, maxBX);
+              branches.push([[bx, by], [tx1, by + rand(14, 24)], [tx2, by + rand(26, 40)]]);
             }
           }
           branches.push(bPts);
@@ -1284,16 +1304,15 @@
         homeX: anchor.x, homeY: s.bottom - 26, x: anchor.x, y: s.bottom - 26,
         state: 'idle', timer: rand(2.5, 5.0), hopProgress: 0,
         fromX: anchor.x, fromY: s.bottom - 26, toX: anchor.x, toY: s.bottom - 26,
-        dir: anchor.isRight ? -1 : 1, onComposer: false, landSquash: 0
+        dir: anchor.isRight ? -1 : 1, onComposer: false, landSquash: 0,
+        croak: 0, croakTimer: rand(4.5, 9.0)
       };
 
       var comp = st.layout.composer;
+      var dfX = clamp(comp ? comp.left - 34 : s.left + 115, s.left + 28, s.right - 28);
+      var dfY = comp ? comp.top - 12 : s.bottom - 88;
       dragonfly = st.reducedMotion ? null : {
-        x: comp ? comp.left - 34 : s.left + 115,
-        y: comp ? comp.top - 12 : s.bottom - 88,
-        tx: comp ? comp.left - 34 : s.left + 115,
-        ty: comp ? comp.top - 12 : s.bottom - 88,
-        phase: 'hover', timer: rand(4, 6)
+        x: dfX, y: dfY, tx: dfX, ty: dfY, phase: 'hover', timer: rand(4, 6)
       };
       dragonflyTimer = rand(10, 16);
     }
@@ -1304,6 +1323,7 @@
       var comp = lastState ? lastState.layout.composer : null;
       if (name === 'rain') {
         weather.forceState('rain', true);
+        prevPhase = weather.getPhase();
         rainIntensity = 0.88; stormIntensity = 0;
         wind.setSustained(0.24);
         for (var i = 0; i < 6; i++) {
@@ -1312,21 +1332,24 @@
         }
       } else if (name === 'storm') {
         weather.forceState('storm', true);
+        prevPhase = weather.getPhase();
         rainIntensity = 1.0; stormIntensity = 1.0;
         wind.setSustained(0.88);
         wind.triggerSurge(1.0, s.width);
         spawnLightning(s);
-        lightningTimer = rand(2.4, 4.4);
+        lightningTimer = rand(1.8, 3.4);
         for (var k = 0; k < 8; k++) {
           if (comp) addRipple(rand(comp.left + 16, comp.right - 16), comp.top + 1, rand(12, 22), 3);
           addRipple(rand(s.left + 30, s.right - 30), s.bottom - 6, rand(14, 24), 3);
         }
       } else if (name === 'after_rain' || name === 'rainbow') {
         weather.forceState('after_rain', true);
+        prevPhase = weather.getPhase();
         rainIntensity = 0; stormIntensity = 0; lightning = null; flashAlpha = 0;
         wind.setSustained(0.1);
       } else if (name === 'clear') {
         weather.forceState('clear', true);
+        prevPhase = weather.getPhase();
         rainIntensity = 0; stormIntensity = 0; lightning = null; flashAlpha = 0;
         wind.setSustained(0);
       }
@@ -1453,7 +1476,17 @@
         }
       }
 
-      // 拖尾萤火虫
+      // 萌蛙偶发鼓腮轻鸣（夏夜或细雨中最活跃）
+      if (frog.croak > 0) frog.croak = Math.max(0, frog.croak - dt * 1.45);
+      if (!rm && frog.state === 'idle' && stormIntensity < 0.45) {
+        frog.croakTimer -= dt * (rainIntensity > 0.2 || dn.nightness > 0.4 ? 1.4 : 0.8);
+        if (frog.croakTimer <= 0) {
+          frog.croak = 1.0;
+          frog.croakTimer = rand(5.0, 10.0);
+        }
+      }
+
+      // 拖尾萤火虫（水平与垂直越界都清空旧尾迹，杜绝穿屏直线）
       var mul = rm ? 0.25 : 1;
       for (var f = 0; f < fireflies.length; f++) {
         var ff = fireflies[f];
@@ -1462,10 +1495,10 @@
         ff.y += (Math.sin(ff.ph) * 13 + ff.vy * 0.45) * dt * mul;
         if (ff.x < s.left + 12) { ff.x = s.right - 16; ff.trail.length = 0; }
         if (ff.x > s.right - 12) { ff.x = s.left + 16; ff.trail.length = 0; }
-        if (ff.y < s.top + s.height * 0.32) ff.y = s.bottom - 24;
-        if (ff.y > s.bottom - 14) ff.y = s.top + s.height * 0.48;
+        if (ff.y < s.top + s.height * 0.32) { ff.y = s.bottom - 24; ff.trail.length = 0; }
+        if (ff.y > s.bottom - 14) { ff.y = s.top + s.height * 0.48; ff.trail.length = 0; }
         ff.trail.push([ff.x, ff.y]);
-        if (ff.trail.length > 8) ff.trail.shift();
+        if (ff.trail.length > 9) ff.trail.shift();
       }
 
       // 水雾微光粒子与散景
@@ -1488,7 +1521,7 @@
         if (!dragonfly) {
           dragonflyTimer -= dt;
           if (dragonflyTimer <= 0) {
-            var targetX = comp ? comp.left - 34 : s.left + 115;
+            var targetX = clamp(comp ? comp.left - 34 : s.left + 115, s.left + 28, s.right - 28);
             var targetY = comp ? comp.top - 12 : s.bottom - 88;
             dragonfly = { x: s.left - 40, y: targetY - 70, tx: targetX, ty: targetY, phase: 'enter', timer: rand(3.5, 5.5) };
             dragonflyTimer = rand(12, 20);
@@ -1653,24 +1686,65 @@
       }
       ctx.restore();
 
-      // 挤压拉伸二次元青蛙
+      // 挤压拉伸二次元青蛙 + 偶发鼓腮轻鸣声波
       var frogKey = frog.state === 'jump' ? 'frogJump' : frog.state === 'crouch' ? 'frogCrouch' : frog.state === 'blink' ? 'frogBlink' : 'frogIdle';
       var breath = frog.state === 'idle' ? (1 + 0.024 * Math.sin(st.time * 3.1)) : 1;
       var stormDuck = (frog.state === 'idle' && stormIntensity > 0.45) ? 0.88 : 1;
-      var sqX = 1 + frog.landSquash * 0.16 + (frog.state === 'jump' ? -0.08 : 0);
-      var sqY = (1 - frog.landSquash * 0.14 + (frog.state === 'jump' ? 0.1 : 0)) * breath * stormDuck;
+      var croakPuff = frog.croak > 0 ? Math.sin(frog.croak * Math.PI) : 0;
+      var sqX = 1 + frog.landSquash * 0.16 + croakPuff * 0.08 + (frog.state === 'jump' ? -0.08 : 0);
+      var sqY = (1 - frog.landSquash * 0.14 + croakPuff * 0.04 + (frog.state === 'jump' ? 0.1 : 0)) * breath * stormDuck;
       drawSprite(ctx, st.bank.get(frogKey), frog.x, frog.y, 0.86 * sqX * (frog.state === 'jump' ? frog.dir : 1), 0.86 * sqY, 0, 0.96);
+      if (croakPuff > 0.05) {
+        ctx.save();
+        // 鼓起的淡奶绿小鸣囊
+        ctx.fillStyle = isDark ? 'rgba(218, 252, 214, 0.82)' : 'rgba(232, 252, 224, 0.86)';
+        ctx.beginPath(); ctx.ellipse(frog.x, frog.y - 10, 6.5 + croakPuff * 4.5, 4.0 + croakPuff * 2.8, 0, 0, TAU); ctx.fill();
+        // 两道轻盈扩散的二次元声波弧
+        var sideC = frog.x > st.layout.stage.left + st.layout.stage.width * 0.5 ? -1 : 1;
+        var waveP = 1 - frog.croak;
+        ctx.strokeStyle = isDark ? 'rgba(196, 242, 224, 0.72)' : 'rgba(110, 176, 152, 0.65)';
+        ctx.lineWidth = 1.4; ctx.lineCap = 'round';
+        for (var wi = 0; wi < 2; wi++) {
+          var wp = clamp(waveP * 1.3 - wi * 0.24, 0, 1);
+          if (wp <= 0 || wp >= 1) continue;
+          ctx.globalAlpha = Math.sin(wp * Math.PI) * 0.85;
+          var wr = 8 + wp * 16;
+          var ang0 = sideC < 0 ? Math.PI * 0.85 : -Math.PI * 0.35;
+          var ang1 = sideC < 0 ? Math.PI * 1.35 : Math.PI * 0.15;
+          ctx.beginPath();
+          ctx.arc(frog.x + sideC * 16, frog.y - 26, wr, ang0, ang1);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
 
-      // 晴天蜻蜓
+      // 晴天蜻蜓 + 实时高频扇动虹彩透明双翅
       if (dragonfly) {
         var hoverY = st.reducedMotion ? 0 : Math.sin(st.time * 12) * 1.4;
-        drawSprite(ctx, st.bank.get('dragonfly'), dragonfly.x, dragonfly.y + hoverY, 0.82, 0.82, st.reducedMotion ? 0 : Math.sin(st.time * 3) * 0.05, 0.88);
+        var dfRot = st.reducedMotion ? 0 : Math.sin(st.time * 3) * 0.05;
+        var dfx = dragonfly.x, dfy = dragonfly.y + hoverY;
+        if (!st.reducedMotion) {
+          ctx.save();
+          ctx.translate(dfx, dfy - 2);
+          ctx.rotate(dfRot);
+          var wb = Math.sin(st.time * 48);
+          ctx.fillStyle = isDark ? 'rgba(202, 240, 255, 0.24)' : 'rgba(168, 220, 248, 0.28)';
+          for (var side = -1; side <= 1; side += 2) {
+            ctx.save();
+            ctx.rotate(side * (0.22 + wb * 0.22));
+            ctx.beginPath(); ctx.ellipse(side * 12, -2, 13, 3.2, side * -0.15, 0, TAU); ctx.fill();
+            ctx.beginPath(); ctx.ellipse(side * 10, 3, 10, 2.6, side * 0.12, 0, TAU); ctx.fill();
+            ctx.restore();
+          }
+          ctx.restore();
+        }
+        drawSprite(ctx, st.bank.get('dragonfly'), dfx, dfy, 0.82, 0.82, dfRot, 0.88);
       }
 
       // 水雾光尘粒子
       drawMoteParticles(ctx, st, motes, isDark, 1 - stormIntensity * 0.5);
 
-      // 带柔光拖尾的萤火虫（黄昏渐亮，入夜漫舞盛放）
+      // 带渐细柔光拖尾的吉卜力风萤火虫（黄昏渐亮，入夜漫舞盛放）
       var dn = getDayNight(st);
       var nightBoost = clamp(0.38 + dn.duskness * 0.42 + dn.nightness * 0.85, 0.38, 1.25);
       var flyVis = (isDark ? 0.94 : 0.72) * nightBoost * (1 - rainIntensity * 0.62);
@@ -1678,15 +1752,20 @@
         ctx.save(); ctx.globalCompositeOperation = isDark ? 'lighter' : 'source-over';
         var bA2 = ctx.globalAlpha;
         var fGlow = st.bank.getGlow(pal.fireflyGlow);
+        ctx.lineCap = 'round';
         for (var f = 0; f < fireflies.length; f++) {
           var ff = fireflies[f];
           var glowA = flyVis * (0.32 + 0.68 * Math.pow(0.5 + 0.5 * Math.sin(st.time * ff.sp * 1.6 + ff.ph), 2));
           if (ff.trail.length > 2) {
-            ctx.strokeStyle = 'rgba(' + pal.fireflyGlow + ',' + (glowA * 0.45) + ')';
-            ctx.lineWidth = ff.r * 0.85; ctx.lineCap = 'round';
-            ctx.beginPath(); ctx.moveTo(ff.trail[0][0], ff.trail[0][1]);
-            for (var ti = 1; ti < ff.trail.length; ti++) ctx.lineTo(ff.trail[ti][0], ff.trail[ti][1]);
-            ctx.stroke();
+            for (var ti = 1; ti < ff.trail.length; ti++) {
+              var fracT = ti / (ff.trail.length - 1);
+              ctx.strokeStyle = 'rgba(' + pal.fireflyGlow + ',' + (glowA * 0.48 * fracT * fracT) + ')';
+              ctx.lineWidth = Math.max(0.6, ff.r * 0.95 * fracT);
+              ctx.beginPath();
+              ctx.moveTo(ff.trail[ti - 1][0], ff.trail[ti - 1][1]);
+              ctx.lineTo(ff.trail[ti][0], ff.trail[ti][1]);
+              ctx.stroke();
+            }
           }
           if (fGlow) {
             var gr = ff.r * 4.8;
@@ -1724,14 +1803,24 @@
       lastState = st; ripples = []; splashes = [];
       sky.init(st);
       var s = st.layout.stage;
+      var comp = st.layout.composer;
       var anchor = resolveCornerAnchor(st.layout, true, 118);
       if (frog) {
         frog.homeX = anchor.x; frog.homeY = s.bottom - 26;
-        if (frog.state !== 'jump' && !frog.onComposer) { frog.x = frog.homeX; frog.y = frog.homeY; }
+        if (frog.onComposer) {
+          if (comp) {
+            frog.x = anchor.isRight ? (comp.right - 44) : (comp.left + 44);
+            frog.y = comp.top + 3;
+          } else {
+            frog.onComposer = false; frog.state = 'idle';
+            frog.x = frog.homeX; frog.y = frog.homeY;
+          }
+        } else if (frog.state !== 'jump') {
+          frog.x = frog.homeX; frog.y = frog.homeY;
+        }
       }
       if (dragonfly) {
-        var comp = st.layout.composer;
-        dragonfly.tx = comp ? comp.left - 34 : s.left + 115;
+        dragonfly.tx = clamp(comp ? comp.left - 34 : s.left + 115, s.left + 28, s.right - 28);
         dragonfly.ty = comp ? comp.top - 12 : s.bottom - 88;
         if (dragonfly.phase === 'hover') { dragonfly.x = dragonfly.tx; dragonfly.y = dragonfly.ty; }
       }
@@ -1780,19 +1869,23 @@
         buildSkeletalTree(s.right + 8, s.top - 8, -1, L * 0.78, 5.4, 2, autumnItemFactory)
       ];
 
-      // 底角柔和秋日芒草/狗尾巴草
+      // 底角柔和秋日芒草/狗尾巴草（窄屏自适应防重叠、零 NaN）
       reeds = [];
       var comp = st.layout.composer;
-      var zw = comp ? clamp(comp.left - s.left - 16, 130, 240) : Math.min(220, s.width * 0.18);
-      var zones = [[s.left + 8, s.left + zw, true]];
-      if (!st.layout.bottomRightOccupied) zones.push([s.right - zw, s.right - 8, false]);
-      for (var z = 0; z < zones.length; z++) {
-        var a = zones[z][0], b = zones[z][1], leftSide = zones[z][2];
-        var cnt = Math.max(8, Math.round((b - a) / 14));
-        for (var i = 0; i < cnt; i++) {
-          var x = rand(a, b);
-          var e = leftSide ? (1 - (x - a) / (b - a)) : ((x - a) / (b - a));
-          reeds.push({ x: x, h: rand(44, 96) * (0.45 + 0.7 * e), lean: rand(-0.22, 0.28) + (leftSide ? 0.15 : -0.15), ph: rand(0, TAU), plume: Math.random() < 0.58 });
+      var rawZw = comp ? Math.max(0, comp.left - s.left - 12) : Math.min(220, s.width * 0.18);
+      var zw = Math.min(240, rawZw);
+      if (zw >= 26) {
+        var zones = [[s.left + 6, s.left + zw, true]];
+        if (!st.layout.bottomRightOccupied) zones.push([s.right - zw, s.right - 6, false]);
+        for (var z = 0; z < zones.length; z++) {
+          var a = zones[z][0], b = zones[z][1], leftSide = zones[z][2];
+          var spanR = Math.max(1, b - a);
+          var cnt = Math.max(6, Math.round(spanR / 14));
+          for (var i = 0; i < cnt; i++) {
+            var x = rand(a, b);
+            var e = leftSide ? (1 - (x - a) / spanR) : ((x - a) / spanR);
+            reeds.push({ x: x, h: rand(44, 96) * (0.45 + 0.7 * e), lean: rand(-0.22, 0.28) + (leftSide ? 0.15 : -0.15), ph: rand(0, TAU), plume: Math.random() < 0.62 });
+          }
         }
       }
     }
@@ -1821,10 +1914,57 @@
     function spawnGeese(s, immediate) {
       geese = {
         x: immediate ? (s.left + Math.min(220, s.width * 0.16)) : (s.left - 45),
-        y: s.top + rand(s.height * 0.14, s.height * 0.22),
+        y: s.top + rand(34, Math.min(104, s.height * 0.13)),
         speed: rand(44, 58), wingT: 0,
-        birds: [[0, 0], [-28, -14], [-26, 16], [-56, -26], [-54, 30], [-86, -38]]
+        birds: [[0, 0], [-28, -12], [-26, 13], [-56, -22], [-54, 24], [-86, -32]]
       };
+    }
+
+    function drawAnimeGoose(ctx, pal, x, y, sc, wingPhase, isDark, duskGlow) {
+      // 平滑连续振翅 + 偶发滑翔（告别两帧硬切）
+      var cyc = wingPhase % (TAU * 2.2);
+      var gliding = cyc > TAU * 1.65;
+      var w = gliding ? (0.28 + Math.sin(wingPhase * 0.6) * 0.08) : Math.sin(wingPhase);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(sc, sc);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      // 后翼
+      var tipX = -4 - w * 4, tipY = -12 * w - 2;
+      ctx.beginPath();
+      ctx.moveTo(2, -1);
+      ctx.quadraticCurveTo(-2, tipY * 0.85, tipX, tipY);
+      ctx.quadraticCurveTo(-8, tipY * 0.35, -6, 1);
+      ctx.closePath();
+      ctx.fillStyle = isDark ? '#98a6c4' : '#6c7790';
+      ctx.fill();
+      // 身体与修长颈部
+      ctx.beginPath();
+      ctx.moveTo(-14, 1);
+      ctx.quadraticCurveTo(-2, -3.5, 11, -1.5);
+      ctx.lineTo(17, -2.5);
+      ctx.lineTo(19, -1.4);
+      ctx.lineTo(13, 0.5);
+      ctx.quadraticCurveTo(0, 3.2, -14, 1);
+      ctx.closePath();
+      ctx.fillStyle = pal.goose || (isDark ? '#b4c0d8' : '#58627a');
+      ctx.fill();
+      // 前翼（黄昏时染上一缕暖金轮廓光）
+      var fTipX = -6 - w * 3, fTipY = -14 * w;
+      ctx.beginPath();
+      ctx.moveTo(4, -0.5);
+      ctx.quadraticCurveTo(-1, fTipY * 0.9, fTipX, fTipY);
+      ctx.quadraticCurveTo(-9, fTipY * 0.35, -7, 1.4);
+      ctx.closePath();
+      ctx.fillStyle = pal.goose || (isDark ? '#c2cee4' : '#616c84');
+      ctx.fill();
+      if (duskGlow > 0.15) {
+        ctx.strokeStyle = 'rgba(255, 206, 152, ' + (0.65 * duskGlow) + ')';
+        ctx.lineWidth = 0.9;
+        ctx.beginPath(); ctx.moveTo(4, -0.5); ctx.quadraticCurveTo(-1, fTipY * 0.9, fTipX, fTipY); ctx.stroke();
+      }
+      ctx.restore();
     }
 
     function init(st) {
@@ -1870,10 +2010,11 @@
 
     function triggerEvent(name) {
       if (lastState && lastState.reducedMotion) return;
-      var s = lastState ? lastState.layout.stage : { left: 0, top: 0, width: 1280, height: 800 };
+      var s = lastState ? lastState.layout.stage : { left: 0, top: 0, right: 1280, bottom: 800, width: 1280, height: 800 };
       if (name === 'gust' || name === 'gale') {
         var isGale = name === 'gale';
         weather.forceState('gale', true);
+        prevPhase = weather.getPhase();
         gust = isGale ? 0.96 : 0.88;
         wind.setSustained(isGale ? 0.95 : 0.78);
         wind.triggerSurge(isGale ? 1.25 : 1.0, s.width);
@@ -1889,8 +2030,10 @@
         }
       } else if (name === 'mist' || name === 'autumn_mist') {
         weather.forceState('autumn_mist', true);
+        prevPhase = weather.getPhase();
       } else if (name === 'clear') {
         weather.forceState('clear', true);
+        prevPhase = weather.getPhase();
       }
     }
 
@@ -2037,14 +2180,17 @@
         ctx.restore();
       }
 
-      // 高空大雁
+      // 高空人字形南飞大雁（平滑连续展翅与滑翔）
       if (geese) {
-        var gUp = st.bank.get('gooseUp'), gDown = st.bank.get('gooseDown');
+        ctx.save();
+        ctx.globalAlpha *= (isDark ? 0.86 : 0.80);
         for (var b = 0; b < geese.birds.length; b++) {
-          var off = geese.birds[b], wingUp = Math.sin(geese.wingT + b * 0.65) >= 0;
-          var sc = b === 0 ? 0.86 : (0.72 + (b % 2) * 0.08);
-          drawSprite(ctx, wingUp ? gUp : gDown, geese.x + off[0], geese.y + off[1] + Math.sin(geese.wingT + b * 0.65) * 2.4, sc, sc, 0, isDark ? 0.84 : 0.78);
+          var off = geese.birds[b];
+          var ph = geese.wingT + b * 0.75;
+          var sc = b === 0 ? 0.92 : (0.76 + (b % 2) * 0.08);
+          drawAnimeGoose(ctx, pal, geese.x + off[0], geese.y + off[1] + Math.sin(ph) * 2.2, sc, ph, isDark, dn.duskness);
         }
+        ctx.restore();
       }
 
       // 骨骼秋枫银杏枝
@@ -2069,9 +2215,15 @@
         ctx.strokeStyle = pal.reedA; ctx.lineWidth = 1.6;
         ctx.beginPath(); ctx.moveTo(rd.x, s.bottom + 2); ctx.quadraticCurveTo(cx, cy, tx, ty); ctx.stroke();
         if (rd.plume) {
+          // 蓬松多层羽状秋日芒草穗
+          ctx.save(); ctx.translate(tx, ty); ctx.rotate(bend * 0.88);
           ctx.fillStyle = pal.reedB;
-          ctx.save(); ctx.translate(tx, ty); ctx.rotate(bend * 0.85);
-          ctx.beginPath(); ctx.ellipse(0, -8, 4.2, 13, 0, 0, TAU); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(0, -10, 4.4, 13.5, 0, 0, TAU); ctx.fill();
+          ctx.globalAlpha *= 0.72;
+          ctx.beginPath(); ctx.ellipse(-2.8, -8, 2.8, 9.5, -0.22, 0, TAU); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(2.8, -11, 2.6, 9.0, 0.20, 0, TAU); ctx.fill();
+          ctx.fillStyle = isDark ? 'rgba(255,244,218,0.55)' : 'rgba(255,250,236,0.72)';
+          ctx.beginPath(); ctx.ellipse(0, -14, 2.2, 6.5, 0, 0, TAU); ctx.fill();
           ctx.restore();
         }
       }
@@ -2179,10 +2331,10 @@
     var wind = NS.art.createWindField({ baseMean: 10, surgeMax: 160, sustainedMax: 240 });
     var weather = NS.art.createWeatherSystem('winter');
     var sky = createSkySystem();
-    var trees = [], crystals = [], dust = [], bokeh = [], stars = [], shakePuffs = [], ribbons = [], snowPile = [];
+    var trees = [], crystals = [], dust = [], bokeh = [], stars = [], shakePuffs = [], ribbons = [], snowPile = [], breathPuffs = [];
     var drawList = [], scarfNodes = [];
     var frostLevel = 0.55, blizzardIntensity = 0, prevPhase = 'snow';
-    var shakeTimer = 7, shakeAmt = 0, snowmanX = 0, lastState = null;
+    var shakeTimer = 7, shakeAmt = 0, happyTimer = 0, blinkTimer = 3.5, blinkAmt = 0, breathTimer = 2.6, snowmanX = 0, lastState = null;
 
     function winterItemFactory(t, depth, tip) {
       return { t: t, side: Math.random() < 0.5 ? -1 : 1, off: rand(0.4, 1.1), kind: tip ? 'berry' : 'crystal', sc: rand(0.45, 0.75), ph: rand(0, TAU) };
@@ -2254,7 +2406,8 @@
       frostLevel = 0.55;
       blizzardIntensity = 0;
       wind.setSustained(0);
-      shakeTimer = rand(6, 11); shakeAmt = 0; shakePuffs = []; ribbons = [];
+      shakeTimer = rand(6, 11); shakeAmt = 0; happyTimer = 0; blinkTimer = rand(2.5, 5.5); blinkAmt = 0; breathTimer = rand(2.0, 4.5);
+      shakePuffs = []; ribbons = []; breathPuffs = [];
       // 初始输入框微雪堆积（借鉴 greywen/web-weather SnowPile，限高 <= 11px 绝不挡字）
       snowPile = [];
       for (var sp0 = 0; sp0 < 22; sp0++) {
@@ -2265,9 +2418,10 @@
 
     function triggerEvent(name) {
       if (lastState && lastState.reducedMotion) return;
-      var s = lastState ? lastState.layout.stage : { left: 0, top: 0, width: 1280, height: 800 };
+      var s = lastState ? lastState.layout.stage : { left: 0, top: 0, right: 1280, bottom: 800, width: 1280, height: 800 };
       if (name === 'blizzard' || name === 'storm' || name === 'gust') {
         weather.forceState('blizzard', true);
+        prevPhase = weather.getPhase();
         blizzardIntensity = 0.95;
         wind.setSustained(0.95);
         wind.triggerSurge(1.2, s.width);
@@ -2276,10 +2430,12 @@
         }
       } else if (name === 'clear_frost' || name === 'aurora') {
         weather.forceState('clear_frost', true);
+        prevPhase = weather.getPhase();
         blizzardIntensity = 0;
         wind.setSustained(0);
       } else if (name === 'snow' || name === 'clear') {
         weather.forceState('snow', true);
+        prevPhase = weather.getPhase();
         blizzardIntensity = 0;
         wind.setSustained(0);
       }
@@ -2291,14 +2447,18 @@
       var wv = st.reducedMotion ? [14, 0] : wind.at(ax, ay, st.time, s.width);
       scarfNodes[0].x = ax; scarfNodes[0].y = ay;
       var segLen = 7.4;
+      // 帧率无关 Verlet 阻尼与加速度（60Hz / 120Hz 表现一致）
+      var step = Math.min(dt, 0.033);
+      var damp = Math.pow(0.88, step * 60);
+      var accScale = step * step * 16;
       for (var i = 1; i < scarfNodes.length; i++) {
         var nd = scarfNodes[i];
-        var vx = (nd.x - nd.px) * 0.88;
-        var vy = (nd.y - nd.py) * 0.88;
+        var vx = (nd.x - nd.px) * damp;
+        var vy = (nd.y - nd.py) * damp;
         nd.px = nd.x; nd.py = nd.y;
         var wave = Math.sin(st.time * (3.5 + blizzardIntensity * 9) - i * 0.8) * (42 + blizzardIntensity * 120);
-        nd.x += vx + (Math.max(24, wv[0] * 1.45) + 45) * dt * dt * 16;
-        nd.y += vy + (55 + wave * 0.35 - blizzardIntensity * 38) * dt * dt * 16;
+        nd.x += vx + (Math.max(24, wv[0] * 1.45) + 45) * accScale;
+        nd.y += vy + (55 + wave * 0.35 - blizzardIntensity * 38) * accScale;
       }
       for (var iter = 0; iter < 4; iter++) {
         scarfNodes[0].x = ax; scarfNodes[0].y = ay;
@@ -2359,17 +2519,28 @@
         c.vy = lerp(c.vy, (26 + blizzardIntensity * 48) * c.z, dt * 1.5);
         var prevY = c.y;
         c.x += c.vx * dt * mul; c.y += c.vy * dt * mul;
-        // 雪花落在输入框上沿时形成圆润动态小雪包
-        if (!rm && comp && prevY <= comp.top && c.y >= comp.top &&
-            c.x > comp.left + comp.radius && c.x < comp.right - comp.radius && Math.random() < (0.42 + blizzardIntensity * 0.35)) {
-          if (snowPile.length >= 110) snowPile.shift();
-          snowPile.push({
-            tNorm: (c.x - (comp.left + comp.radius)) / Math.max(20, comp.width - comp.radius * 2),
-            r: rand(3.5, 6.8),
-            life: 1.0
-          });
-          crystals[i] = spawnCrystal(s, false);
-          continue;
+        // 雪花落在输入框上沿时形成圆润动态小雪包（就近融合避免冗余叠堆）
+        if (!rm && comp && prevY <= comp.top && c.y >= comp.top) {
+          var rimInset = Math.min(comp.radius, 18) * 0.45;
+          var rimL = comp.left + rimInset, rimR = comp.right - rimInset;
+          if (c.x > rimL && c.x < rimR && Math.random() < (0.42 + blizzardIntensity * 0.35)) {
+            var tn = (c.x - rimL) / Math.max(40, rimR - rimL);
+            var merged = false;
+            for (var mp = 0; mp < snowPile.length; mp++) {
+              if (Math.abs(snowPile[mp].tNorm - tn) < 0.025) {
+                snowPile[mp].life = Math.min(1.0, snowPile[mp].life + 0.35);
+                snowPile[mp].r = Math.min(7.2, snowPile[mp].r + 0.5);
+                merged = true;
+                break;
+              }
+            }
+            if (!merged) {
+              if (snowPile.length >= 96) snowPile.shift();
+              snowPile.push({ tNorm: tn, r: rand(3.5, 6.4), life: 1.0 });
+            }
+            crystals[i] = spawnCrystal(s, false);
+            continue;
+          }
         }
         if (c.y > s.bottom + 24 || c.x > s.right + 60) crystals[i] = spawnCrystal(s, false);
       }
@@ -2398,16 +2569,30 @@
         if (ribbons[ri].x - ribbons[ri].len > s.right + 60) ribbons.splice(ri, 1);
       }
 
-      // 雪人偶发抖雪 + 绳索红围巾物理
+      // 雪人偶发抖雪、眨眼、开心笑眼、呵气白雾 + 绳索红围巾物理
       if (!rm) {
         shakeTimer -= dt;
         if (shakeTimer <= 0) {
-          shakeAmt = 1.0; shakeTimer = rand(7, 13);
+          shakeAmt = 1.0; happyTimer = Math.max(happyTimer, 1.4); shakeTimer = rand(7, 13);
           for (var sp = 0; sp < 8; sp++) {
             shakePuffs.push({ x: snowmanX + rand(-18, 18), y: s.bottom - rand(76, 98), vx: rand(-42, 42), vy: rand(-46, -14), r: rand(1.6, 3.2), life: rand(0.5, 0.9), maxLife: 0.9 });
           }
         }
         shakeAmt = Math.max(0, shakeAmt - dt * 2.2);
+        happyTimer = Math.max(0, happyTimer - dt);
+        blinkTimer -= dt;
+        if (blinkTimer <= 0) { blinkAmt = 1.0; blinkTimer = rand(2.8, 6.2); }
+        if (blinkAmt > 0) blinkAmt = Math.max(0, blinkAmt - dt * 6.5);
+        breathTimer -= dt;
+        if (breathTimer <= 0 && breathPuffs.length < 6) {
+          breathPuffs.push({ x: snowmanX - 5, y: s.bottom - 62, vx: rand(-8, 12), vy: rand(-16, -10), r: rand(2.5, 4.2), life: 1.4, max: 1.4 });
+          breathTimer = rand(3.2, 6.0);
+        }
+      }
+      for (var bp = breathPuffs.length - 1; bp >= 0; bp--) {
+        var bfP = breathPuffs[bp];
+        bfP.x += (bfP.vx + wind.state.base * 0.22) * dt; bfP.y += bfP.vy * dt; bfP.r += dt * 3.8; bfP.life -= dt;
+        if (bfP.life <= 0) breathPuffs.splice(bp, 1);
       }
       for (var q = shakePuffs.length - 1; q >= 0; q--) {
         var pf = shakePuffs[q];
@@ -2462,7 +2647,7 @@
           var pf = snowPile[pi];
           var px = left + pf.tNorm * w;
           var pr = Math.min(8.5, pf.r * pf.life);
-          ctx.moveTo(px + pr, y + 1);
+          ctx.moveTo(px - pr, y + 1);
           ctx.arc(px, y + 1, pr, Math.PI, 0);
         }
         ctx.fill();
@@ -2539,7 +2724,7 @@
 
       drawComposerSnowRim(ctx, st, pal);
 
-      // 动漫小雪人 + 实时绳索物理红围巾
+      // 灵动动漫小雪人（眨眼、笑眼 ^ ^、挥手打招呼、寒冬白雾呵气 + 绳索物理红围巾）
       var bodySp = st.bank.get('snowmanBody');
       var sway = st.reducedMotion ? 0 : (Math.sin(st.time * 1.2) * 0.025 + Math.sin(st.time * 36) * 0.09 * shakeAmt);
       var sc = 0.92;
@@ -2547,7 +2732,38 @@
       ctx.translate(snowmanX, s.bottom - 2);
       ctx.rotate(sway);
       drawSprite(ctx, bodySp, 0, 0, sc, sc, 0, 0.96);
+      // 开心笑眼或眨眼动画叠加层（对齐雪人双眼坐标）
+      if (happyTimer > 0.05 || blinkAmt > 0.35) {
+        ctx.save();
+        ctx.scale(sc, sc);
+        // 轻微覆盖原圆眼，绘出弯弯笑眼 ^ ^ 或柔和闭眼
+        ctx.fillStyle = pal.snowBodyTop || '#f4f9ff';
+        ctx.beginPath(); ctx.arc(-9, -69, 4.2, 0, TAU); ctx.arc(9, -69, 4.2, 0, TAU); ctx.fill();
+        ctx.strokeStyle = '#2d3a52'; ctx.lineWidth = 2.0; ctx.lineCap = 'round';
+        ctx.beginPath();
+        if (happyTimer > 0.05) {
+          ctx.arc(-9, -67.5, 3.6, Math.PI * 1.15, Math.PI * 1.85);
+          ctx.moveTo(5.6, -68.8);
+          ctx.arc(9, -67.5, 3.6, Math.PI * 1.15, Math.PI * 1.85);
+        } else {
+          ctx.moveTo(-12, -69); ctx.lineTo(-6, -69);
+          ctx.moveTo(6, -69); ctx.lineTo(12, -69);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
       ctx.restore();
+      // 冬日寒气小团白雾
+      if (breathPuffs.length) {
+        ctx.save();
+        for (var bp = 0; bp < breathPuffs.length; bp++) {
+          var bfP = breathPuffs[bp];
+          var baP = Math.sin((bfP.life / bfP.max) * Math.PI) * (isDark ? 0.32 : 0.42);
+          ctx.fillStyle = 'rgba(236, 246, 255, ' + baP + ')';
+          ctx.beginPath(); ctx.arc(bfP.x, bfP.y, bfP.r, 0, TAU); ctx.fill();
+        }
+        ctx.restore();
+      }
       drawRopeScarf(ctx, pal);
     }
 
@@ -2626,6 +2842,7 @@
       var comp = lastState.layout.composer;
       var s = lastState.layout.stage;
       wind.triggerSurge(0.7, s.width);
+      happyTimer = Math.max(happyTimer, 1.8); // 发消息时小雪人开心笑眼 ^ ^
       if (comp) {
         // 发送消息时一阵清风吹散部分堆积雪粉
         for (var pi = snowPile.length - 1; pi >= 0; pi--) {
