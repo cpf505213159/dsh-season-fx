@@ -2435,10 +2435,14 @@
       }
 
       for (var r = ripples.length - 1; r >= 0; r--) {
-        var isP = ripples[r].pond;
-        ripples[r].r += dt * ((isP ? 28 : 36) + stormIntensity * 12);
-        ripples[r].a -= dt * (isP ? 0.85 : 1.35);
-        if (ripples[r].a <= 0 || ripples[r].r >= ripples[r].maxR) ripples.splice(r, 1);
+        var rpU = ripples[r];
+        var isP = rpU.pond;
+        var progU = clamp(rpU.r / (rpU.maxR || 28), 0, 1);
+        // 真实水波物理：扩散初期较快，外扩后柔和减速消散
+        var expandSpd = (isP ? 28 : 34) * (1 - 0.38 * progU) + stormIntensity * 9;
+        rpU.r += dt * expandSpd;
+        rpU.a -= dt * (isP ? 0.68 : 1.15);
+        if (rpU.a <= 0 || rpU.r >= rpU.maxR) ripples.splice(r, 1);
       }
       for (var sp = splashes.length - 1; sp >= 0; sp--) {
         var sl = splashes[sp];
@@ -2894,41 +2898,103 @@
         ctx.restore();
       }
 
-      // 双环同心池塘水波涟漪 + 高光水花（池塘波纹层次更清晰灵动）
+      // 真实淡雅水面涟漪：细透折射主波 + 弯月高光弧 + 三重谐波内环 + 撞击回弹水柱 + 微水雾珠
       ctx.save();
       var baseA = ctx.globalAlpha;
-      for (var r = 0; r < ripples.length; r++) {
-        var rp = ripples[r];
-        var alphaR = clamp(rp.a, 0, 1);
-        ctx.globalAlpha = baseA * alphaR;
-        ctx.strokeStyle = rp.pond
-          ? (isDark ? 'rgba(198, 242, 255, 0.88)' : 'rgba(78, 162, 220, 0.82)')
-          : pal.ripple;
-        ctx.lineWidth = rp.pond ? 1.9 : 1.15;
-        ctx.beginPath(); ctx.ellipse(rp.x, rp.y, rp.r, rp.r * 0.34, 0, 0, TAU); ctx.stroke();
-        // 池塘波纹增加第二道跟随内环与柔白高光弧
-        if (rp.pond && rp.r > 6.5) {
-          ctx.globalAlpha = baseA * alphaR * 0.72;
-          ctx.strokeStyle = isDark ? 'rgba(238, 252, 255, 0.82)' : 'rgba(255, 255, 255, 0.92)';
-          ctx.lineWidth = 1.25;
-          ctx.beginPath(); ctx.ellipse(rp.x, rp.y, rp.r * 0.58, rp.r * 0.58 * 0.34, 0, 0, TAU); ctx.stroke();
+      // 雨天池塘表面极淡的横向水光微澜
+      if (rainIntensity > 0.12) {
+        var stgR = st.layout.stage;
+        var shimA = baseA * clamp(rainIntensity * 0.22, 0, 0.20);
+        ctx.strokeStyle = isDark ? 'rgba(204, 240, 255, 0.28)' : 'rgba(255, 255, 255, 0.55)';
+        ctx.lineWidth = 0.8;
+        ctx.lineCap = 'round';
+        for (var sh = 0; sh < 7; sh++) {
+          var shX = stgR.left + ((sh + 0.5) / 7) * stgR.width + Math.sin(st.time * 0.9 + sh * 2.1) * 18;
+          var shY = stgR.bottom - 10 - (sh % 3) * 11;
+          var shLen = 14 + Math.sin(st.time * 1.8 + sh * 1.4) * 7;
+          ctx.globalAlpha = shimA * (0.45 + 0.55 * Math.abs(Math.sin(st.time * 1.2 + sh)));
+          ctx.beginPath(); ctx.moveTo(shX - shLen, shY); ctx.lineTo(shX + shLen, shY); ctx.stroke();
         }
       }
+      for (var r = 0; r < ripples.length; r++) {
+        var rp = ripples[r];
+        var prog = clamp(rp.r / (rp.maxR || 28), 0, 1);
+        var fade = Math.pow(1 - prog, 1.35) * clamp(rp.a, 0, 1);
+        if (fade <= 0.01) continue;
+        var ry = rp.r * 0.30;
+        var lw = rp.pond ? lerp(1.15, 0.42, prog) : lerp(0.95, 0.38, prog);
+
+        // 1) 主波纹：淡雅清透水色（远比粗蓝圈更自然真实）
+        ctx.globalAlpha = baseA * fade * (rp.pond ? (isDark ? 0.44 : 0.36) : 0.42);
+        ctx.strokeStyle = rp.pond
+          ? (isDark ? 'rgba(182, 232, 255, 0.82)' : 'rgba(84, 152, 198, 0.72)')
+          : pal.ripple;
+        ctx.lineWidth = lw;
+        ctx.beginPath(); ctx.ellipse(rp.x, rp.y, rp.r, ry, 0, 0, TAU); ctx.stroke();
+
+        if (rp.pond) {
+          // 2) 折射弯月高光弧（模拟水面波峰受光，增强真实液态质感）
+          ctx.globalAlpha = baseA * fade * (isDark ? 0.36 : 0.52);
+          ctx.strokeStyle = isDark ? 'rgba(232, 248, 255, 0.85)' : 'rgba(255, 255, 255, 0.92)';
+          ctx.lineWidth = lw * 0.78;
+          ctx.beginPath(); ctx.ellipse(rp.x, rp.y + 0.55, rp.r * 0.98, ry * 0.96, 0, 0.18, Math.PI - 0.18); ctx.stroke();
+          ctx.globalAlpha = baseA * fade * (isDark ? 0.20 : 0.30);
+          ctx.beginPath(); ctx.ellipse(rp.x, rp.y - 0.45, rp.r * 0.97, ry * 0.95, 0, Math.PI + 0.45, TAU - 0.45); ctx.stroke();
+
+          // 3) 跟随第二道细柔谐波内环
+          if (prog > 0.14 && rp.r > 6) {
+            ctx.globalAlpha = baseA * fade * (isDark ? 0.28 : 0.24);
+            ctx.strokeStyle = isDark ? 'rgba(208, 244, 255, 0.82)' : 'rgba(112, 174, 214, 0.78)';
+            ctx.lineWidth = Math.max(0.4, lw * 0.65);
+            ctx.beginPath(); ctx.ellipse(rp.x, rp.y, rp.r * 0.60, ry * 0.60, 0, 0, TAU); ctx.stroke();
+            ctx.globalAlpha = baseA * fade * (isDark ? 0.24 : 0.38);
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.86)';
+            ctx.lineWidth = 0.55;
+            ctx.beginPath(); ctx.ellipse(rp.x, rp.y + 0.35, rp.r * 0.59, ry * 0.58, 0, 0.32, Math.PI - 0.32); ctx.stroke();
+          }
+
+          // 4) 第三道极淡余韵内圈
+          if (prog > 0.34 && rp.r > 12) {
+            ctx.globalAlpha = baseA * fade * 0.16;
+            ctx.strokeStyle = isDark ? 'rgba(220, 246, 255, 0.75)' : 'rgba(255, 255, 255, 0.85)';
+            ctx.lineWidth = 0.48;
+            ctx.beginPath(); ctx.ellipse(rp.x, rp.y, rp.r * 0.30, ry * 0.30, 0, 0, TAU); ctx.stroke();
+          }
+
+          // 5) 雨滴刚落水时的纤细回弹水柱（Worthington jet）与顶珠
+          if (prog < 0.22) {
+            var jetP = prog / 0.22;
+            var jetH = Math.sin(jetP * Math.PI) * 5.8;
+            ctx.globalAlpha = baseA * (1 - jetP) * (isDark ? 0.55 : 0.48);
+            ctx.strokeStyle = isDark ? 'rgba(222, 246, 255, 0.90)' : 'rgba(148, 202, 232, 0.88)';
+            ctx.lineWidth = 0.85;
+            ctx.lineCap = 'round';
+            ctx.beginPath(); ctx.moveTo(rp.x, rp.y); ctx.lineTo(rp.x, rp.y - jetH); ctx.stroke();
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+            ctx.beginPath(); ctx.arc(rp.x, rp.y - jetH, 0.95, 0, TAU); ctx.fill();
+          }
+        }
+      }
+      // 细碎半透明水雾珠（带微竖向拉伸，更像真实溅起的水花）
       for (var sp = 0; sp < splashes.length; sp++) {
         var sl = splashes[sp];
-        ctx.globalAlpha = baseA * clamp(sl.life / sl.maxLife, 0, 1) * 0.88;
-        ctx.fillStyle = pal.droplet;
-        ctx.beginPath(); ctx.arc(sl.x, sl.y, 1.75, 0, TAU); ctx.fill();
+        var slA = clamp(sl.life / sl.maxLife, 0, 1);
+        ctx.globalAlpha = baseA * slA * (isDark ? 0.58 : 0.48);
+        ctx.fillStyle = isDark ? 'rgba(218, 246, 255, 0.88)' : 'rgba(132, 192, 226, 0.82)';
+        ctx.beginPath(); ctx.ellipse(sl.x, sl.y, 0.95, 1.35, 0, 0, TAU); ctx.fill();
+        ctx.globalAlpha = baseA * slA * 0.65;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+        ctx.beginPath(); ctx.arc(sl.x - 0.2, sl.y - 0.35, 0.45, 0, TAU); ctx.fill();
       }
       ctx.restore();
 
-      // 挤压拉伸二次元青蛙 + 雷暴雨顶荷叶伞 + 闪电惊抖 + 鼓腮轻鸣声波 + 深夜打瞌睡闭眼
+      // 挤压拉伸二次元青蛙 + 雷暴雨侧手举荷叶伞 + 闪电惊抖 + 鼓腮轻鸣声波 + 深夜打瞌睡闭眼
       var dnF = getDayNight(st);
       var frogSleeping = dnF.nightness > 0.65 && frog.state === 'idle' && frog.croak <= 0.05 && stormIntensity < 0.35;
       var frogHasUmbrella = frog.state === 'idle' && stormIntensity > 0.35;
       var frogKey = frog.state === 'jump' ? 'frogJump' : frog.state === 'crouch' ? 'frogCrouch' : (frog.state === 'blink' || frogSleeping) ? 'frogBlink' : 'frogIdle';
       var breath = frog.state === 'idle' ? (1 + (frogSleeping ? 0.016 : 0.024) * Math.sin(st.time * (frogSleeping ? 1.8 : 3.1))) : 1;
-      var stormDuck = frogHasUmbrella ? 0.88 : 1;
+      var stormDuck = frogHasUmbrella ? 0.90 : 1;
       var startleJit = (frog.startle || 0) > 0.05 ? Math.sin(st.time * 52) * 2.6 * frog.startle : 0;
       var croakPuff = frog.croak > 0 ? Math.sin(frog.croak * Math.PI) : 0;
       var sqX = 1 + frog.landSquash * 0.16 + croakPuff * 0.08 + (frog.state === 'jump' ? -0.08 : 0);
@@ -2936,34 +3002,98 @@
       var frogOnRightSide = frog.x > st.layout.stage.left + st.layout.stage.width * 0.5;
       var watchTilt = (frog.watchTimer > 0 && frog.state === 'idle' && !frogSleeping) ? ((frogOnRightSide ? -0.065 : 0.065) * clamp(frog.watchTimer, 0, 1)) : 0;
       drawSprite(ctx, st.bank.get(frogKey), frog.x + startleJit, frog.y, 0.86 * sqX * (frog.state === 'jump' ? frog.dir : 1), 0.86 * sqY, frogSleeping ? Math.sin(st.time * 1.1) * 0.04 : (startleJit * 0.03 + watchTilt), 0.96);
-      // 雷暴雨时青蛙举起一片小荷叶当雨伞避雨
+      // 雷暴雨时青蛙用右侧小手举起荷叶伞（叶柄绕过脸颊外侧，完全不遮挡五官）
       if (frogHasUmbrella) {
         ctx.save();
-        var ux = frog.x + startleJit, uy = frog.y - 34;
-        var swayU = Math.sin(st.time * 4.5) * 0.08 + (stormIntensity * 0.10);
-        ctx.translate(ux, uy);
+        var handX = frog.x + startleJit + 13.5 * sqX;
+        var handY = frog.y - 10.5 * sqY;
+        var swayU = Math.sin(st.time * 4.2) * 0.055 + stormIntensity * 0.04;
+        ctx.translate(handX, handY);
         ctx.rotate(swayU);
-        // 小叶柄
-        ctx.strokeStyle = isDark ? '#5aa878' : '#4a9868';
-        ctx.lineWidth = 2.0; ctx.lineCap = 'round';
-        ctx.beginPath(); ctx.moveTo(6, 20); ctx.quadraticCurveTo(4, 10, 0, -2); ctx.stroke();
-        // 圆润小荷叶伞面
-        var uGrad = ctx.createLinearGradient(0, -11, 0, 4);
-        uGrad.addColorStop(0, isDark ? '#78cc92' : '#8edaa4');
-        uGrad.addColorStop(1, isDark ? '#4a9466' : '#58aa74');
+
+        // 1) 荷叶柄：从青蛙右侧小手出发，优雅地绕过右侧脸颊外缘向上托举伞面
+        ctx.strokeStyle = isDark ? '#4a9868' : '#3e8c5c';
+        ctx.lineWidth = 2.1; ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(0, 2);
+        ctx.quadraticCurveTo(6.5, -13, -7, -27);
+        ctx.stroke();
+        // 叶柄浅亮侧边高光
+        ctx.strokeStyle = isDark ? 'rgba(164, 232, 184, 0.55)' : 'rgba(184, 242, 198, 0.65)';
+        ctx.lineWidth = 0.7;
+        ctx.beginPath();
+        ctx.moveTo(-0.5, 1);
+        ctx.quadraticCurveTo(5.6, -13, -7.4, -26.5);
+        ctx.stroke();
+
+        // 2) 青蛙握住伞柄的圆润小绿爪
+        ctx.fillStyle = isDark ? '#8cd89e' : '#9ee4ad';
+        ctx.strokeStyle = isDark ? 'rgba(42, 92, 60, 0.65)' : 'rgba(56, 112, 74, 0.52)';
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.ellipse(0.5, 0, 3.6, 2.6, -0.35, 0, TAU);
+        ctx.fill(); ctx.stroke();
+
+        // 3) 居中遮在青蛙头顶的波浪边荷叶伞面
+        ctx.save();
+        ctx.translate(-12.5, -28.5);
+        ctx.rotate(-0.08 + Math.sin(st.time * 5.0) * 0.03);
+        // 荷叶伞底暗面（增加立体层次）
+        ctx.fillStyle = isDark ? 'rgba(46, 102, 68, 0.88)' : 'rgba(64, 134, 88, 0.78)';
+        ctx.beginPath();
+        ctx.ellipse(0, 1.5, 22.5, 4.6, 0, 0, TAU);
+        ctx.fill();
+        // 荷叶伞顶穹顶（带柔和波浪边）
+        var uGrad = ctx.createLinearGradient(-10, -13, 12, 5);
+        uGrad.addColorStop(0, isDark ? '#8ae0a4' : '#a4ebb8');
+        uGrad.addColorStop(0.55, isDark ? '#62bc82' : '#74ce92');
+        uGrad.addColorStop(1, isDark ? '#429060' : '#4fa66e');
         ctx.fillStyle = uGrad;
         ctx.beginPath();
-        ctx.moveTo(-22, 1);
-        ctx.quadraticCurveTo(0, -15, 22, 1);
-        ctx.quadraticCurveTo(6, -3, 0, 1);
-        ctx.quadraticCurveTo(-8, -3, -22, 1);
+        ctx.moveTo(-24, 2.2);
+        ctx.bezierCurveTo(-18, -11.5, -6, -14.5, 0, -14.2);
+        ctx.bezierCurveTo(8, -14.0, 19, -10.5, 24, 2.0);
+        ctx.quadraticCurveTo(16, -0.8, 10, 2.4);
+        ctx.quadraticCurveTo(3, -1.2, -3, 2.2);
+        ctx.quadraticCurveTo(-11, -1.0, -17, 2.3);
+        ctx.quadraticCurveTo(-21, 0.8, -24, 2.2);
         ctx.closePath();
         ctx.fill();
-        ctx.strokeStyle = isDark ? 'rgba(34,76,52,0.65)' : 'rgba(56,112,76,0.52)';
-        ctx.lineWidth = 1.0; ctx.stroke();
-        // 伞面高光与雨珠
-        ctx.fillStyle = 'rgba(244,255,250,0.65)';
-        ctx.beginPath(); ctx.ellipse(-7, -5.5, 4.5, 1.5, -0.25, 0, TAU); ctx.fill();
+        ctx.strokeStyle = isDark ? 'rgba(34, 78, 52, 0.72)' : 'rgba(50, 106, 70, 0.55)';
+        ctx.lineWidth = 0.95; ctx.stroke();
+
+        // 荷叶中心小叶脐与放射叶脉
+        ctx.strokeStyle = isDark ? 'rgba(196, 248, 212, 0.42)' : 'rgba(232, 255, 238, 0.56)';
+        ctx.lineWidth = 0.75;
+        var veins = [[-17, 0.5], [-9, -0.2], [0, 0.2], [9, -0.1], [17, 0.4]];
+        for (var vi = 0; vi < veins.length; vi++) {
+          ctx.beginPath();
+          ctx.moveTo(0, -10.2);
+          ctx.quadraticCurveTo(veins[vi][0] * 0.52, -6.5, veins[vi][0], veins[vi][1]);
+          ctx.stroke();
+        }
+        ctx.fillStyle = isDark ? '#b4f2c6' : '#dcfce6';
+        ctx.beginPath(); ctx.ellipse(0, -10.2, 2.1, 1.1, 0, 0, TAU); ctx.fill();
+
+        // 伞面柔白受光高光
+        ctx.fillStyle = 'rgba(248, 255, 252, 0.58)';
+        ctx.beginPath(); ctx.ellipse(-8.5, -7.8, 5.2, 1.7, -0.34, 0, TAU); ctx.fill();
+
+        // 伞檐垂挂的晶莹小水滴（随雨滴落微颤）
+        var dropY = 3.0 + (st.time * 2.2 % 1) * 3.8;
+        var dropA = 1 - Math.pow((st.time * 2.2 % 1), 1.6);
+        ctx.fillStyle = isDark ? 'rgba(198, 242, 255, ' + (0.72 * dropA) + ')' : 'rgba(130, 198, 236, ' + (0.68 * dropA) + ')';
+        ctx.beginPath(); ctx.ellipse(21.5, dropY, 1.15, 1.75, 0.1, 0, TAU); ctx.fill();
+
+        // 伞顶偶发溅起的细小雨花
+        var tipPhase = (st.time * 3.4) % 1;
+        if (tipPhase < 0.35) {
+          var tp = tipPhase / 0.35;
+          ctx.fillStyle = 'rgba(244, 252, 255, ' + ((1 - tp) * 0.75) + ')';
+          ctx.beginPath(); ctx.arc(-4 - tp * 4.5, -13 - Math.sin(tp * Math.PI) * 4.5, 0.9, 0, TAU); ctx.fill();
+          ctx.beginPath(); ctx.arc(-2 + tp * 3.8, -13.2 - Math.sin(tp * Math.PI) * 3.8, 0.75, 0, TAU); ctx.fill();
+        }
+        ctx.restore();
         ctx.restore();
       }
       // 青蛙浮动小表情（闪电惊吓 ! / 跳上输入框陪伴 ♪）
