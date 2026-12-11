@@ -574,3 +574,70 @@ test('v4: art.js exports unified noise2D & windField and scenes support summer t
   const wiRm = createScene('winter'); wiRm.init(rmState); wiRm.triggerEvent('blizzard')
   assert.equal(wiRm.getDebugState().blizzardIntensity, 0, 'reducedMotion must suppress blizzard')
 })
+
+test('v5: DayNightCycle & WeatherSystem drive full dawn/day/dusk/night transitions, lightning, rainbow, and aurora', () => {
+  const env = createMockEnv({ width: 1440, height: 900, dpr: 2 })
+  env.runFile(join(LIB_DIR, 'art.js'))
+  env.runFile(join(LIB_DIR, 'dom.js'))
+  env.runFile(join(LIB_DIR, 'scenes.js'))
+  env.runFile(join(LIB_DIR, 'season-fx.js'))
+
+  const { createDayNightCycle, createWeatherSystem } = env.window.__DSH_SEASON_FX__.art
+  assert.equal(typeof createDayNightCycle, 'function')
+  assert.equal(typeof createWeatherSystem, 'function')
+
+  // Day-night cycle presets & progression
+  const dn = createDayNightCycle({ cycleSeconds: 100, initialPhase: 0.44 })
+  assert.equal(dn.getState().period, 'day')
+  assert.equal(dn.getState().nightness, 0)
+
+  dn.setPhase('dusk')
+  assert.equal(dn.getState().period, 'dusk')
+  assert.ok(dn.getState().duskness > 0.8)
+
+  dn.setPhase('night')
+  assert.equal(dn.getState().period, 'night')
+  assert.ok(dn.getState().nightness > 0.9 && dn.getState().starAlpha > 0.8 && dn.getState().moonAlpha > 0.8)
+
+  dn.setPhase('dawn')
+  assert.equal(dn.getState().period, 'dawn')
+  assert.ok(dn.getState().dawnness > 0.8)
+
+  // Reduced motion freezes gently in daylight
+  dn.setPhase('night')
+  dn.update(0.5, true)
+  assert.equal(dn.getState().period, 'day')
+
+  // WeatherSystem Markov natural transitions for every season
+  for (const season of ['spring', 'summer', 'autumn', 'winter']) {
+    const ws = createWeatherSystem(season)
+    const initial = ws.getPhase()
+    let changed = false
+    for (let i = 0; i < 600; i++) {
+      ws.update(0.1, false)
+      if (ws.getPhase() !== initial) { changed = true; break }
+    }
+    assert.ok(changed, `${season} weather system must transition organically over time`)
+  }
+
+  // SeasonFX.setTimeOfDay + lightning / rainbow / aurora integration
+  const SFX = env.window.SeasonFX
+  SFX.mount({ season: 'summer', theme: 'light', timeOfDay: 'night', controls: false, persist: false })
+  assert.equal(SFX.getState().dayNight.period, 'night')
+  SFX.triggerEvent('storm')
+  env.stepFrame(16.67)
+  assert.equal(SFX.instance.scene.getDebugState().hasLightning, true, 'summer storm must spawn branching lightning')
+
+  SFX.setTimeOfDay('day')
+  SFX.triggerEvent('after_rain')
+  env.stepFrame(16.67)
+  assert.ok(SFX.instance.scene.getDebugState().rainbow > 0.8, 'summer after_rain must activate rainbow')
+
+  SFX.setSeason('winter')
+  SFX.setTimeOfDay('night')
+  SFX.triggerEvent('clear_frost')
+  env.stepFrame(16.67)
+  assert.ok(SFX.instance.scene.getDebugState().aurora > 0.8, 'winter clear_frost at night must activate aurora')
+
+  SFX.unmount()
+})

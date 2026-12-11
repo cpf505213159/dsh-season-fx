@@ -850,11 +850,221 @@
     return bank;
   }
 
+  /* ---------- 统一日夜循环系统（黎明 → 白昼 → 黄昏 → 深夜） ---------- */
+  var DAY_NIGHT_PRESETS = { dawn: 0.26, day: 0.44, dusk: 0.76, night: 0.96 };
+  var DAY_NIGHT_KEYS = [
+    { p: 0.00, n: 1.00, du: 0.00, da: 0.00, top: [14, 21, 48],   mid: [26, 38, 76],   edge: [16, 22, 48] },
+    { p: 0.18, n: 0.88, du: 0.00, da: 0.22, top: [24, 30, 64],   mid: [52, 48, 90],   edge: [26, 30, 60] },
+    { p: 0.26, n: 0.22, du: 0.00, da: 1.00, top: [118, 130, 188],mid: [248, 198, 204],edge: [188, 152, 184] },
+    { p: 0.34, n: 0.00, du: 0.00, da: 0.14, top: [190, 220, 250],mid: [236, 246, 255],edge: [204, 224, 246] },
+    { p: 0.52, n: 0.00, du: 0.00, da: 0.00, top: [188, 220, 252],mid: [236, 246, 255],edge: [208, 226, 248] },
+    { p: 0.68, n: 0.06, du: 0.38, da: 0.00, top: [152, 172, 220],mid: [252, 212, 174],edge: [220, 182, 162] },
+    { p: 0.76, n: 0.44, du: 1.00, da: 0.00, top: [64, 62, 120],  mid: [246, 162, 146],edge: [108, 78, 126] },
+    { p: 0.84, n: 0.86, du: 0.22, da: 0.00, top: [22, 30, 66],   mid: [54, 52, 98],   edge: [24, 30, 62] },
+    { p: 0.94, n: 1.00, du: 0.00, da: 0.00, top: [14, 21, 48],   mid: [26, 38, 76],   edge: [16, 22, 48] },
+    { p: 1.00, n: 1.00, du: 0.00, da: 0.00, top: [14, 21, 48],   mid: [26, 38, 76],   edge: [16, 22, 48] }
+  ];
+
+  function lerpNum(a, b, t) { return a + (b - a) * t; }
+  function lerpRGB(a, b, t) {
+    return [
+      Math.round(a[0] + (b[0] - a[0]) * t),
+      Math.round(a[1] + (b[1] - a[1]) * t),
+      Math.round(a[2] + (b[2] - a[2]) * t)
+    ];
+  }
+
+  function createDayNightCycle(opts) {
+    opts = opts || {};
+    var cycleSeconds = Math.max(20, Number(opts.cycleSeconds) || 210); // 默认 3.5 分钟走完一轮日夜
+    var speed = Number(opts.speed) || 1;
+    var phase = typeof opts.initialPhase === 'number' ? ((opts.initialPhase % 1) + 1) % 1 : 0.38;
+
+    function compute(p) {
+      var k0 = DAY_NIGHT_KEYS[0], k1 = DAY_NIGHT_KEYS[1];
+      for (var i = 0; i < DAY_NIGHT_KEYS.length - 1; i++) {
+        if (p >= DAY_NIGHT_KEYS[i].p && p <= DAY_NIGHT_KEYS[i + 1].p) {
+          k0 = DAY_NIGHT_KEYS[i]; k1 = DAY_NIGHT_KEYS[i + 1]; break;
+        }
+      }
+      var span = Math.max(0.0001, k1.p - k0.p);
+      var t = (p - k0.p) / span;
+      var st = t * t * (3 - 2 * t);
+      var nightness = lerpNum(k0.n, k1.n, st);
+      var duskness = lerpNum(k0.du, k1.du, st);
+      var dawnness = lerpNum(k0.da, k1.da, st);
+      var daylight = Math.max(0, Math.min(1, 1 - nightness));
+      var period = nightness > 0.58 ? 'night' : (duskness > 0.42 ? 'dusk' : (dawnness > 0.42 ? 'dawn' : 'day'));
+      var starAlpha = Math.max(0, Math.min(1, (nightness - 0.34) / 0.56));
+      var moonAlpha = Math.max(0, Math.min(1, (nightness - 0.28) / 0.52));
+      // 月亮在夜间 (0.76 -> 1.0 -> 0.24) 划过天际的归一化进度
+      var nightT = p >= 0.72 ? (p - 0.72) / 0.56 : (p + 0.28) / 0.56;
+      var moonArc = Math.max(0, Math.min(1, nightT));
+      var sunAlpha = Math.max(0, Math.min(1, (daylight - 0.18) / 0.72));
+      return {
+        phase: p,
+        period: period,
+        nightness: nightness,
+        duskness: duskness,
+        dawnness: dawnness,
+        daylight: daylight,
+        starAlpha: starAlpha,
+        moonAlpha: moonAlpha,
+        moonArc: moonArc,
+        sunAlpha: sunAlpha,
+        skyTopRGB: lerpRGB(k0.top, k1.top, st),
+        skyMidRGB: lerpRGB(k0.mid, k1.mid, st),
+        edgeRGB: lerpRGB(k0.edge, k1.edge, st)
+      };
+    }
+
+    var state = compute(phase);
+
+    return {
+      state: state,
+      update: function (dt, reducedMotion) {
+        if (reducedMotion) {
+          phase = 0.44;
+          state = compute(phase);
+          this.state = state;
+          return state;
+        }
+        phase = (phase + (dt * speed) / cycleSeconds) % 1;
+        if (phase < 0) phase += 1;
+        state = compute(phase);
+        this.state = state;
+        return state;
+      },
+      setPhase: function (val) {
+        if (typeof val === 'string' && DAY_NIGHT_PRESETS[val] !== undefined) {
+          phase = DAY_NIGHT_PRESETS[val];
+        } else if (typeof val === 'number' && !isNaN(val)) {
+          phase = ((val % 1) + 1) % 1;
+        }
+        state = compute(phase);
+        this.state = state;
+        return state;
+      },
+      setSpeed: function (mult) {
+        if (typeof mult === 'number' && mult >= 0 && !isNaN(mult)) speed = mult;
+      },
+      getState: function () { return state; }
+    };
+  }
+
+  /* ---------- 统一四季气象状态机（马尔可夫自然演变 + 平滑插值） ---------- */
+  var WEATHER_TABLES = {
+    spring: {
+      initial: 'clear',
+      states: {
+        clear:          { dur: [16, 24], targets: { wind: 0.14, precip: 0.00, storm: 0.00, fog: 0.00, cloudCover: 0.06, rainbow: 0, aurora: 0 }, next: [['blossom_gust', 0.56], ['spring_drizzle', 0.44]] },
+        blossom_gust:   { dur: [10, 14], targets: { wind: 0.88, precip: 0.00, storm: 0.00, fog: 0.00, cloudCover: 0.14, rainbow: 0, aurora: 0 }, next: [['clear', 0.80], ['spring_drizzle', 0.20]] },
+        spring_drizzle: { dur: [12, 18], targets: { wind: 0.30, precip: 0.62, storm: 0.00, fog: 0.18, cloudCover: 0.42, rainbow: 0, aurora: 0 }, next: [['clear', 0.85], ['blossom_gust', 0.15]] }
+      }
+    },
+    summer: {
+      initial: 'clear',
+      states: {
+        clear:      { dur: [16, 24], targets: { wind: 0.10, precip: 0.00, storm: 0.00, fog: 0.00, cloudCover: 0.08, rainbow: 0.0, aurora: 0 }, next: [['rain', 0.58], ['storm', 0.42]] },
+        rain:       { dur: [12, 17], targets: { wind: 0.32, precip: 0.84, storm: 0.00, fog: 0.18, cloudCover: 0.54, rainbow: 0.0, aurora: 0 }, next: [['after_rain', 0.62], ['storm', 0.38]] },
+        storm:      { dur: [13, 18], targets: { wind: 0.92, precip: 1.00, storm: 1.00, fog: 0.34, cloudCover: 0.92, rainbow: 0.0, aurora: 0 }, next: [['after_rain', 0.82], ['rain', 0.18]] },
+        after_rain: { dur: [11, 15], targets: { wind: 0.12, precip: 0.00, storm: 0.00, fog: 0.04, cloudCover: 0.14, rainbow: 1.0, aurora: 0 }, next: [['clear', 1.00]] }
+      }
+    },
+    autumn: {
+      initial: 'clear',
+      states: {
+        clear:       { dur: [16, 24], targets: { wind: 0.18, precip: 0.00, storm: 0.00, fog: 0.00, cloudCover: 0.08, rainbow: 0, aurora: 0 }, next: [['gale', 0.62], ['autumn_mist', 0.38]] },
+        gale:        { dur: [11, 15], targets: { wind: 0.96, precip: 0.00, storm: 0.00, fog: 0.12, cloudCover: 0.34, rainbow: 0, aurora: 0 }, next: [['clear', 0.78], ['autumn_mist', 0.22]] },
+        autumn_mist: { dur: [13, 18], targets: { wind: 0.24, precip: 0.28, storm: 0.00, fog: 0.68, cloudCover: 0.46, rainbow: 0, aurora: 0 }, next: [['clear', 0.82], ['gale', 0.18]] }
+      }
+    },
+    winter: {
+      initial: 'snow',
+      states: {
+        snow:        { dur: [16, 24], targets: { wind: 0.14, precip: 0.56, storm: 0.00, fog: 0.06, cloudCover: 0.24, rainbow: 0, aurora: 0.0 }, next: [['blizzard', 0.52], ['clear_frost', 0.48]] },
+        blizzard:    { dur: [12, 16], targets: { wind: 0.98, precip: 1.00, storm: 1.00, fog: 0.44, cloudCover: 0.86, rainbow: 0, aurora: 0.0 }, next: [['snow', 0.80], ['clear_frost', 0.20]] },
+        clear_frost: { dur: [14, 20], targets: { wind: 0.08, precip: 0.18, storm: 0.00, fog: 0.00, cloudCover: 0.00, rainbow: 0, aurora: 1.0 }, next: [['snow', 1.00]] }
+      }
+    }
+  };
+
+  function pickWeighted(pairs) {
+    var r = Math.random(), acc = 0;
+    for (var i = 0; i < pairs.length; i++) {
+      acc += pairs[i][1];
+      if (r <= acc) return pairs[i][0];
+    }
+    return pairs[pairs.length - 1][0];
+  }
+
+  function createWeatherSystem(season) {
+    var table = WEATHER_TABLES[season] || WEATHER_TABLES.spring;
+    var current = table.initial;
+    var spec = table.states[current];
+    var timer = spec.dur[0] + Math.random() * (spec.dur[1] - spec.dur[0]);
+    var vals = {
+      wind: spec.targets.wind,
+      precip: spec.targets.precip,
+      storm: spec.targets.storm,
+      fog: spec.targets.fog,
+      cloudCover: spec.targets.cloudCover,
+      rainbow: spec.targets.rainbow,
+      aurora: spec.targets.aurora
+    };
+
+    function enter(name, immediate) {
+      if (!table.states[name]) return false;
+      current = name;
+      spec = table.states[current];
+      timer = spec.dur[0] + Math.random() * (spec.dur[1] - spec.dur[0]);
+      if (immediate) {
+        for (var k in vals) vals[k] = spec.targets[k];
+      }
+      return true;
+    }
+
+    return {
+      season: season,
+      values: vals,
+      getPhase: function () { return current; },
+      forceState: function (name, immediate) { return enter(name, !!immediate); },
+      update: function (dt, reducedMotion) {
+        if (reducedMotion) {
+          current = table.initial;
+          spec = table.states[current];
+          var calmWind = current === 'snow' ? 0.08 : 0.06;
+          var calmPrecip = current === 'snow' ? 0.25 : 0;
+          vals.wind = lerpNum(vals.wind, calmWind, Math.min(1, dt * 3));
+          vals.precip = lerpNum(vals.precip, calmPrecip, Math.min(1, dt * 3));
+          vals.storm = 0; vals.fog = 0; vals.cloudCover = 0.05; vals.rainbow = 0; vals.aurora = 0;
+          return vals;
+        }
+        timer -= dt;
+        if (timer <= 0) {
+          enter(pickWeighted(spec.next), false);
+        }
+        var rate = Math.min(1, dt * 0.55);
+        var tg = spec.targets;
+        vals.wind = lerpNum(vals.wind, tg.wind, rate);
+        vals.precip = lerpNum(vals.precip, tg.precip, rate);
+        vals.storm = lerpNum(vals.storm, tg.storm, Math.min(1, dt * 0.65));
+        vals.fog = lerpNum(vals.fog, tg.fog, rate);
+        vals.cloudCover = lerpNum(vals.cloudCover, tg.cloudCover, rate);
+        vals.rainbow = lerpNum(vals.rainbow, tg.rainbow, Math.min(1, dt * 0.45));
+        vals.aurora = lerpNum(vals.aurora, tg.aurora, Math.min(1, dt * 0.4));
+        return vals;
+      }
+    };
+  }
+
   NS.art = {
     PALETTES: PALETTES,
     SPRITE_KEYS: SPRITE_KEYS,
     createNoise2D: createNoise2D,
     createWindField: createWindField,
+    createDayNightCycle: createDayNightCycle,
+    createWeatherSystem: createWeatherSystem,
     createSpriteBank: createSpriteBank
   };
 })(typeof window !== 'undefined' ? window : globalThis);

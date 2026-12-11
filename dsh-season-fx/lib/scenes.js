@@ -47,14 +47,299 @@
     return rand(s.left, s.right);
   }
 
+  function getDayNight(st) {
+    if (st && st.dayNight) return st.dayNight;
+    return {
+      phase: 0.44, period: 'day', nightness: 0, duskness: 0, dawnness: 0, daylight: 1,
+      starAlpha: 0, moonAlpha: 0, moonArc: 0.5, sunAlpha: 1,
+      skyTopRGB: [188, 220, 252], skyMidRGB: [236, 246, 255], edgeRGB: [208, 226, 248]
+    };
+  }
+
+  /* ---------- 共享日夜天幕、弦月、星辰、流星、彩虹与极光渲染器 ---------- */
+  function createSkySystem() {
+    var stars = [];
+    var meteor = null;
+    var meteorTimer = rand(10, 18);
+
+    function init(st) {
+      var s = st.layout.stage;
+      stars = [];
+      for (var i = 0; i < 44; i++) {
+        // 优先分布在顶部天空带与左右留白区，绝不污染中央文字阅读区
+        var zone = i < 24 ? 'top' : (i < 34 ? 'left' : 'right');
+        var x, y;
+        if (zone === 'top') {
+          x = rand(s.left + 16, s.right - 16);
+          y = rand(s.top + 8, s.top + Math.min(180, s.height * 0.24));
+        } else if (zone === 'left') {
+          x = rand(s.left + 14, s.left + Math.min(260, s.width * 0.22));
+          y = rand(s.top + 20, s.top + s.height * 0.58);
+        } else {
+          x = rand(s.right - Math.min(260, s.width * 0.22), s.right - 14);
+          y = rand(s.top + 20, s.top + s.height * 0.58);
+        }
+        stars.push({
+          x: x, y: y,
+          r: i % 5 === 0 ? rand(2.4, 4.0) : rand(0.9, 2.0),
+          sparkle: i % 5 === 0,
+          ph: rand(0, TAU),
+          sp: rand(1.1, 2.6),
+          tint: i % 3 === 0 ? '#fff6db' : (i % 3 === 1 ? '#dcecff' : '#f4e6ff')
+        });
+      }
+      meteor = null;
+      meteorTimer = rand(10, 18);
+    }
+
+    function update(dt, st, cloudCover) {
+      var dn = getDayNight(st);
+      var s = st.layout.stage;
+      if (st.reducedMotion) { meteor = null; return; }
+      if (meteor) {
+        meteor.x += meteor.vx * dt;
+        meteor.y += meteor.vy * dt;
+        meteor.life -= dt;
+        if (meteor.life <= 0) meteor = null;
+      } else if (dn.starAlpha > 0.45 && (cloudCover || 0) < 0.42) {
+        meteorTimer -= dt;
+        if (meteorTimer <= 0) {
+          var fromLeft = Math.random() < 0.55;
+          meteor = {
+            x: fromLeft ? rand(s.left + s.width * 0.08, s.left + s.width * 0.36) : rand(s.left + s.width * 0.58, s.right - 40),
+            y: rand(s.top + 18, s.top + Math.min(120, s.height * 0.16)),
+            vx: fromLeft ? rand(320, 460) : rand(-460, -320),
+            vy: rand(130, 210),
+            life: 0.72, max: 0.72
+          };
+          meteorTimer = rand(14, 24);
+        }
+      }
+    }
+
+    function drawCrescentMoon(ctx, x, y, r, alpha, isDark) {
+      if (alpha <= 0.01) return;
+      ctx.save();
+      ctx.globalAlpha *= alpha;
+      // 柔和外月晕
+      var halo = ctx.createRadialGradient(x, y, r * 0.3, x, y, r * 4.2);
+      halo.addColorStop(0, isDark ? 'rgba(255, 246, 214, 0.32)' : 'rgba(232, 238, 255, 0.28)');
+      halo.addColorStop(0.45, isDark ? 'rgba(186, 210, 255, 0.12)' : 'rgba(180, 198, 240, 0.11)');
+      halo.addColorStop(1, 'rgba(186, 210, 255, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath(); ctx.arc(x, y, r * 4.2, 0, TAU); ctx.fill();
+
+      // 纯几何弦月路径（无 destination-out 副作用）
+      ctx.translate(x, y);
+      ctx.rotate(-0.38);
+      ctx.beginPath();
+      ctx.arc(0, 0, r, -Math.PI * 0.55, Math.PI * 0.55, false);
+      ctx.bezierCurveTo(r * 0.38, r * 0.62, r * 0.38, -r * 0.62, Math.cos(-Math.PI * 0.55) * r, Math.sin(-Math.PI * 0.55) * r);
+      ctx.closePath();
+      var mg = ctx.createLinearGradient(-r * 0.2, -r, r, r);
+      mg.addColorStop(0, '#fffdf2');
+      mg.addColorStop(0.6, '#fff2c8');
+      mg.addColorStop(1, '#e8d8ff');
+      ctx.fillStyle = mg;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function render(ctx, st, opts) {
+      opts = opts || {};
+      var dn = getDayNight(st);
+      var s = st.layout.stage;
+      var comp = st.layout.composer;
+      var isDark = st.theme === 'dark';
+      var cloud = clamp(opts.cloudCover || 0, 0, 1);
+      var storm = clamp(opts.storm || 0, 0, 1);
+      var rainbow = clamp(opts.rainbow || 0, 0, 1);
+      var aurora = clamp(opts.aurora || 0, 0, 1);
+      var fog = clamp(opts.fog || 0, 0, 1);
+
+      // 1) 日夜天幕渐变（方案1：顶部天空与两侧画框入夜显著变深，中央阅读区保持通透可读）
+      var skyStrength = Math.max(dn.nightness, dn.duskness * 0.85, dn.dawnness * 0.72);
+      if (skyStrength > 0.02) {
+        var topA = isDark
+          ? (0.28 * dn.duskness + 0.20 * dn.dawnness + 0.62 * dn.nightness)
+          : (0.26 * dn.duskness + 0.20 * dn.dawnness + 0.54 * dn.nightness);
+        var midA = isDark
+          ? (0.14 * dn.duskness + 0.10 * dn.dawnness + 0.30 * dn.nightness)
+          : (0.12 * dn.duskness + 0.08 * dn.dawnness + 0.11 * dn.nightness);
+        var spanH = s.height * (isDark ? 0.72 : 0.44);
+        var tc = dn.skyTopRGB, mc = dn.skyMidRGB;
+        var sg = ctx.createLinearGradient(0, s.top, 0, s.top + spanH);
+        sg.addColorStop(0, 'rgba(' + tc[0] + ',' + tc[1] + ',' + tc[2] + ',' + clamp(topA, 0, 0.74) + ')');
+        sg.addColorStop(0.45, 'rgba(' + mc[0] + ',' + mc[1] + ',' + mc[2] + ',' + clamp(midA, 0, 0.42) + ')');
+        sg.addColorStop(1, 'rgba(' + mc[0] + ',' + mc[1] + ',' + mc[2] + ',0)');
+        ctx.fillStyle = sg;
+        ctx.fillRect(s.left, s.top, s.width, spanH);
+
+        // 左右画框入夜暗角（让浅色页面也有明显「天黑了」的沉浸夜色，又不压暗中央正文）
+        var sideW = comp ? clamp(comp.left - s.left + 32, 120, s.width * 0.28) : s.width * 0.24;
+        var edgeA = (isDark ? 0.36 : 0.32) * dn.nightness + (isDark ? 0.14 : 0.12) * dn.duskness;
+        if (edgeA > 0.015) {
+          var ec = dn.edgeRGB;
+          var lgL = ctx.createLinearGradient(s.left, 0, s.left + sideW, 0);
+          lgL.addColorStop(0, 'rgba(' + ec[0] + ',' + ec[1] + ',' + ec[2] + ',' + edgeA + ')');
+          lgL.addColorStop(0.62, 'rgba(' + ec[0] + ',' + ec[1] + ',' + ec[2] + ',' + (edgeA * 0.34) + ')');
+          lgL.addColorStop(1, 'rgba(' + ec[0] + ',' + ec[1] + ',' + ec[2] + ',0)');
+          ctx.fillStyle = lgL;
+          ctx.fillRect(s.left, s.top, sideW, s.height);
+
+          var lgR = ctx.createLinearGradient(s.right, 0, s.right - sideW, 0);
+          lgR.addColorStop(0, 'rgba(' + ec[0] + ',' + ec[1] + ',' + ec[2] + ',' + edgeA + ')');
+          lgR.addColorStop(0.62, 'rgba(' + ec[0] + ',' + ec[1] + ',' + ec[2] + ',' + (edgeA * 0.34) + ')');
+          lgR.addColorStop(1, 'rgba(' + ec[0] + ',' + ec[1] + ',' + ec[2] + ',0)');
+          ctx.fillStyle = lgR;
+          ctx.fillRect(s.right - sideW, s.top, sideW, s.height);
+        }
+
+        // 入夜时底部微暖台灯光晕（完整覆盖渐变半径，绝无水平截断边）
+        if (dn.nightness > 0.3 && comp) {
+          var wcx = (comp.left + comp.right) * 0.5, wcy = comp.bottom + 14;
+          var wr = Math.max(comp.width * 0.52, 300);
+          var wg = ctx.createRadialGradient(wcx, wcy, 0, wcx, wcy, wr);
+          wg.addColorStop(0, 'rgba(255, 222, 166, ' + (0.09 * dn.nightness * (isDark ? 1.15 : 0.8)) + ')');
+          wg.addColorStop(0.55, 'rgba(255, 206, 148, ' + (0.03 * dn.nightness) + ')');
+          wg.addColorStop(1, 'rgba(255, 206, 148, 0)');
+          var topY = Math.max(s.top, wcy - wr);
+          ctx.fillStyle = wg;
+          ctx.fillRect(s.left, topY, s.width, s.bottom - topY);
+        }
+      }
+
+      // 2) 阴云/雷暴/暴风雪天幕压暗（即使白天遇雷暴雨也会乌云压境）
+      if (cloud > 0.22 || storm > 0.05) {
+        var cA = (cloud * 0.22 + storm * 0.26) * (isDark ? 1.15 : 0.92);
+        var cr = isDark ? [12, 18, 36] : [46, 58, 86];
+        var ch = s.height * (0.42 + storm * 0.16);
+        var cg = ctx.createLinearGradient(0, s.top, 0, s.top + ch);
+        cg.addColorStop(0, 'rgba(' + cr[0] + ',' + cr[1] + ',' + cr[2] + ',' + clamp(cA, 0, 0.54) + ')');
+        cg.addColorStop(0.58, 'rgba(' + cr[0] + ',' + cr[1] + ',' + cr[2] + ',' + clamp(cA * 0.35, 0, 0.22) + ')');
+        cg.addColorStop(1, 'rgba(' + cr[0] + ',' + cr[1] + ',' + cr[2] + ',0)');
+        ctx.fillStyle = cg;
+        ctx.fillRect(s.left, s.top, s.width, ch);
+      }
+
+      // 3) 淡雅边缘秋雾 / 水雾
+      if (fog > 0.04) {
+        var fc = isDark ? [146, 162, 192] : [224, 232, 242];
+        var fa = fog * (isDark ? 0.14 : 0.22);
+        var fg = ctx.createLinearGradient(0, s.bottom, 0, s.bottom - s.height * 0.36);
+        fg.addColorStop(0, 'rgba(' + fc[0] + ',' + fc[1] + ',' + fc[2] + ',' + fa + ')');
+        fg.addColorStop(1, 'rgba(' + fc[0] + ',' + fc[1] + ',' + fc[2] + ',0)');
+        ctx.fillStyle = fg;
+        ctx.fillRect(s.left, s.bottom - s.height * 0.36, s.width, s.height * 0.36);
+      }
+
+      // 4) 冬夜晴空柔丝极光带（多层柔光描边，丝滑无硬边）
+      var auroraVis = aurora * clamp((dn.nightness - 0.25) / 0.6, 0, 1) * (1 - cloud * 0.85);
+      if (auroraVis > 0.02) {
+        ctx.save();
+        ctx.globalCompositeOperation = isDark ? 'lighter' : 'source-over';
+        ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        var bands = [
+          { col: '126,238,210', y0: 0.075, amp: 20, spd: 0.42 },
+          { col: '142,198,255', y0: 0.115, amp: 24, spd: 0.33 },
+          { col: '198,166,252', y0: 0.155, amp: 18, spd: 0.50 }
+        ];
+        for (var ai = 0; ai < bands.length; ai++) {
+          var bd = bands[ai];
+          var ay = s.top + s.height * bd.y0;
+          ctx.beginPath();
+          for (var ax = s.left - 20; ax <= s.right + 40; ax += 48) {
+            var wy = ay + Math.sin(ax * 0.0052 + st.time * bd.spd + ai * 1.9) * bd.amp;
+            if (ax === s.left - 20) ctx.moveTo(ax, wy); else ctx.lineTo(ax, wy);
+          }
+          var aBase = auroraVis * (isDark ? 1.0 : 0.82);
+          ctx.strokeStyle = 'rgba(' + bd.col + ',' + (aBase * 0.055) + ')'; ctx.lineWidth = 56; ctx.stroke();
+          ctx.strokeStyle = 'rgba(' + bd.col + ',' + (aBase * 0.075) + ')'; ctx.lineWidth = 26; ctx.stroke();
+          ctx.strokeStyle = 'rgba(' + bd.col + ',' + (aBase * 0.095) + ')'; ctx.lineWidth = 10; ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 5) 夜空星辰、柔和弦月与偶发流星（遇厚云/雷暴自动淡隐）
+      var clearSky = 1 - cloud * 0.82;
+      var starVis = dn.starAlpha * clearSky;
+      if (starVis > 0.02 && stars.length) {
+        ctx.save();
+        var ba = ctx.globalAlpha;
+        for (var si = 0; si < stars.length; si++) {
+          var sr = stars[si];
+          var tw = 0.45 + 0.55 * Math.sin(st.time * sr.sp + sr.ph);
+          var a = starVis * tw * (isDark ? 0.92 : 0.82);
+          if (a <= 0.02) continue;
+          if (sr.sparkle) {
+            drawFourPointStar(ctx, sr.x, sr.y, sr.r * (0.75 + 0.35 * tw), sr.tint, a);
+          } else {
+            ctx.globalAlpha = ba * a;
+            ctx.fillStyle = sr.tint;
+            ctx.beginPath(); ctx.arc(sr.x, sr.y, sr.r, 0, TAU); ctx.fill();
+          }
+        }
+        ctx.restore();
+      }
+
+      var moonVis = dn.moonAlpha * (1 - cloud * 0.72);
+      if (moonVis > 0.02) {
+        var mx = s.right - clamp(s.width * 0.12, 84, 178) - dn.moonArc * 28;
+        var my = s.top + clamp(s.height * 0.12, 54, 108) - Math.sin(dn.moonArc * Math.PI) * 18;
+        drawCrescentMoon(ctx, mx, my, 16, moonVis, isDark);
+      }
+
+      if (meteor && starVis > 0.25) {
+        var mk = meteor.life / meteor.max;
+        var ma = Math.sin(mk * Math.PI) * starVis;
+        var len = 0.14;
+        var tx = meteor.x - meteor.vx * len, ty = meteor.y - meteor.vy * len;
+        ctx.save();
+        var metG = ctx.createLinearGradient(tx, ty, meteor.x, meteor.y);
+        metG.addColorStop(0, 'rgba(255,255,255,0)');
+        metG.addColorStop(1, 'rgba(246,250,255,' + (ma * 0.95) + ')');
+        ctx.strokeStyle = metG; ctx.lineWidth = 1.8; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(meteor.x, meteor.y); ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,' + ma + ')';
+        ctx.beginPath(); ctx.arc(meteor.x, meteor.y, 2.0, 0, TAU); ctx.fill();
+        ctx.restore();
+      }
+
+      // 6) 夏日雨过天晴淡雅水彩彩虹弧（仅白昼可见）
+      var rbVis = rainbow * dn.daylight * (1 - cloud * 0.5);
+      if (rbVis > 0.02) {
+        ctx.save();
+        var rcx = s.right - s.width * 0.10, rcy = s.top + s.height * 0.34;
+        var baseR = Math.min(s.width * 0.26, 320);
+        var cols = [
+          '255,168,184', '255,204,158', '255,238,166',
+          '168,234,198', '162,212,255', '202,180,252'
+        ];
+        ctx.lineCap = 'round';
+        for (var ri = 0; ri < cols.length; ri++) {
+          ctx.strokeStyle = 'rgba(' + cols[ri] + ',' + (rbVis * (isDark ? 0.14 : 0.16)) + ')';
+          ctx.lineWidth = 6.5;
+          ctx.beginPath();
+          ctx.arc(rcx, rcy, baseR - ri * 6.5, Math.PI * 1.06, Math.PI * 1.62);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
+    return { init: init, update: update, render: render };
+  }
+
   function drawAmbientWash(ctx, st, pal, isDark) {
     var s = st.layout.stage;
+    var dn = getDayNight(st);
+    var dayFade = 0.45 + 0.55 * dn.daylight;
     var tc = pal.tint;
     var lg = ctx.createLinearGradient(s.left, s.top, s.left, s.bottom);
-    lg.addColorStop(0, 'rgba(' + tc[0] + ',' + tc[1] + ',' + tc[2] + ',' + (isDark ? 0.05 : 0.07) + ')');
+    lg.addColorStop(0, 'rgba(' + tc[0] + ',' + tc[1] + ',' + tc[2] + ',' + ((isDark ? 0.05 : 0.07) * dayFade) + ')');
     lg.addColorStop(0.35, 'rgba(' + tc[0] + ',' + tc[1] + ',' + tc[2] + ',0)');
     lg.addColorStop(0.76, 'rgba(' + tc[0] + ',' + tc[1] + ',' + tc[2] + ',0)');
-    lg.addColorStop(1, 'rgba(' + tc[0] + ',' + tc[1] + ',' + tc[2] + ',' + (isDark ? 0.08 : 0.10) + ')');
+    lg.addColorStop(1, 'rgba(' + tc[0] + ',' + tc[1] + ',' + tc[2] + ',' + ((isDark ? 0.08 : 0.10) * dayFade) + ')');
     ctx.fillStyle = lg;
     ctx.fillRect(s.left, s.top, s.width, s.height);
 
@@ -64,8 +349,8 @@
     var rad = Math.max(s.width * 0.52, 420);
     var pulse = 0.88 + 0.12 * Math.sin(st.time * 0.55);
     var rg = ctx.createRadialGradient(cx, cy, 0, cx, cy, rad);
-    rg.addColorStop(0, 'rgba(' + gc[0] + ',' + gc[1] + ',' + gc[2] + ',' + ((isDark ? 0.12 : 0.14) * pulse) + ')');
-    rg.addColorStop(0.55, 'rgba(' + gc[0] + ',' + gc[1] + ',' + gc[2] + ',' + (isDark ? 0.04 : 0.05) + ')');
+    rg.addColorStop(0, 'rgba(' + gc[0] + ',' + gc[1] + ',' + gc[2] + ',' + ((isDark ? 0.12 : 0.14) * pulse * dayFade) + ')');
+    rg.addColorStop(0.55, 'rgba(' + gc[0] + ',' + gc[1] + ',' + gc[2] + ',' + ((isDark ? 0.04 : 0.05) * dayFade) + ')');
     rg.addColorStop(1, 'rgba(' + gc[0] + ',' + gc[1] + ',' + gc[2] + ',0)');
     ctx.fillStyle = rg;
     ctx.fillRect(s.left, s.top, s.width, s.height);
@@ -245,10 +530,12 @@
   // =========================================================================
   function createSpringScene() {
     var wind = NS.art.createWindField({ baseMean: 13, surgeMax: 125, sustainedMax: 90 });
+    var weather = NS.art.createWeatherSystem('spring');
+    var sky = createSkySystem();
     var trees = [], grass = [], petals = [], rested = [], butterflies = [], swallows = [];
-    var motes = [], bokeh = [], glints = [], ribbons = [];
+    var motes = [], bokeh = [], glints = [], ribbons = [], drizzle = [];
     var drawList = [], flowerPts = [];
-    var gustTimer = 6, swallowTimer = 11, lastState = null;
+    var swallowTimer = 11, lastState = null, prevPhase = 'clear';
 
     var BF_THEMES = [
       { a: '#8fd0ff', b: '#e2f5ff', c: '#c8beff', ink: 'rgba(84,122,174,0.56)', glow: '156,216,255' },
@@ -318,7 +605,15 @@
       lastState = st;
       var s = st.layout.stage;
       var pal = getPalette(st, 'spring');
+      weather = NS.art.createWeatherSystem('spring');
+      prevPhase = weather.getPhase();
+      sky.init(st);
       buildScenery(st);
+
+      drizzle = [];
+      for (var dr = 0; dr < 42; dr++) {
+        drizzle.push({ x: rand(s.left - 40, s.right + 120), y: rand(s.top, s.bottom), len: rand(12, 22), vy: rand(380, 520), vx: rand(-70, -40), a: rand(0.18, 0.36) });
+      }
 
       petals = [];
       var nPet = st.reducedMotion ? 16 : 38;
@@ -345,7 +640,6 @@
         { x: s.left + Math.min(155, s.width * 0.11), y0: s.top + s.height * 0.24, dir: 1, sp: 158, t: 1.2, wt: 1.9, sc: 0.82, y: s.top + s.height * 0.24, vy: 0 }
       ];
       swallowTimer = rand(10, 15);
-      gustTimer = rand(8, 13);
       ribbons = []; glints = [];
 
       motes = [];
@@ -358,13 +652,18 @@
     }
 
     function triggerEvent(name) {
-      if (name === 'gust' || name === 'gale') {
-        if (lastState && lastState.reducedMotion) return;
-        var s = lastState ? lastState.layout.stage : { left: 0, top: 0, width: 1280, height: 800 };
+      if (lastState && lastState.reducedMotion) return;
+      var s = lastState ? lastState.layout.stage : { left: 0, top: 0, width: 1280, height: 800 };
+      if (name === 'gust' || name === 'gale' || name === 'blossom_gust') {
+        weather.forceState('blossom_gust', true);
         wind.triggerSurge(1.0, s.width);
         for (var i = 0; i < 2; i++) {
           ribbons.push({ x: s.left - 140 - i * 180, y: rand(s.top + s.height * 0.16, s.top + s.height * 0.72), len: rand(180, 290), amp: rand(16, 28), vx: rand(380, 500), a: rand(0.32, 0.56) });
         }
+      } else if (name === 'drizzle' || name === 'spring_drizzle' || name === 'rain') {
+        weather.forceState('spring_drizzle', true);
+      } else if (name === 'clear') {
+        weather.forceState('clear', true);
       }
     }
 
@@ -383,14 +682,30 @@
       lastState = st;
       var s = st.layout.stage, comp = st.layout.composer, rm = st.reducedMotion;
       var pal = getPalette(st, 'spring');
+      var dn = getDayNight(st);
       var mul = rm ? 0.25 : 1;
 
+      var wv = weather.update(dt, rm);
+      var curPhase = weather.getPhase();
+      if (!rm && curPhase === 'blossom_gust' && prevPhase !== 'blossom_gust') {
+        wind.triggerSurge(1.0, s.width);
+      }
+      prevPhase = curPhase;
+      wind.setSustained(rm ? 0 : clamp((wv.wind - 0.14) * 0.85, 0, 0.82));
       wind.update(dt, st.time, s.width);
-      if (!rm) {
-        gustTimer -= dt;
-        if (gustTimer <= 0) {
-          triggerEvent('gust');
-          gustTimer = rand(10, 16);
+      sky.update(dt, st, wv.cloudCover);
+
+      if (!rm && wv.wind > 0.52 && Math.random() < dt * 1.4 && ribbons.length < 3) {
+        ribbons.push({ x: s.left - 180, y: rand(s.top + s.height * 0.16, s.top + s.height * 0.72), len: rand(180, 290), amp: rand(16, 28), vx: rand(380, 500), a: rand(0.30, 0.54) });
+      }
+      if (!rm && wv.precip > 0.04) {
+        var dAct = Math.ceil(drizzle.length * clamp(wv.precip, 0.15, 1));
+        for (var dr = 0; dr < dAct; dr++) {
+          var dp = drizzle[dr];
+          dp.x += dp.vx * dt; dp.y += dp.vy * dt;
+          if (dp.y > s.bottom + 10 || dp.x < s.left - 60) {
+            dp.x = rand(s.left - 20, s.right + 120); dp.y = rand(s.top - 60, s.top - 6);
+          }
         }
       }
 
@@ -445,7 +760,8 @@
         }
       }
 
-      // 凤尾彩蝶寻花落脚
+      // 凤尾彩蝶寻花落脚（入夜或细雨时静静栖息花梢）
+      var restingTime = dn.nightness > 0.62 || wv.precip > 0.35;
       for (var b = 0; b < butterflies.length; b++) {
         var bf = butterflies[b];
         if (bf.ref >= 0 && bf.ref + 1 < flowerPts.length) { bf.tx = flowerPts[bf.ref]; bf.ty = flowerPts[bf.ref + 1] - 4; }
@@ -463,16 +779,16 @@
         } else {
           bf.x = lerp(bf.x, bf.tx, 0.36); bf.y = lerp(bf.y, bf.ty, 0.36);
           bf.vx *= 0.8; bf.vy *= 0.8;
-          bf.flap += dt * 2.4 * (rm ? 0.3 : 1);
-          bf.timer -= dt;
-          if (bf.timer <= 0) { bf.mode = 'fly'; bf.vy = -52; pickButterflyTarget(bf, s); }
+          bf.flap += dt * (restingTime ? 0.9 : 2.4) * (rm ? 0.3 : 1);
+          if (!restingTime) bf.timer -= dt;
+          if (bf.timer <= 0 && !restingTime) { bf.mode = 'fly'; bf.vy = -52; pickButterflyTarget(bf, s); }
         }
       }
 
-      // 晴空飞燕
+      // 晴空飞燕（仅白昼晴好时出没，入夜与雨天归巢）
       if (!rm) {
-        swallowTimer -= dt;
-        if (swallowTimer <= 0 && swallows.length === 0) {
+        if (!restingTime) swallowTimer -= dt;
+        if (!restingTime && swallowTimer <= 0 && swallows.length === 0) {
           var dir = Math.random() < 0.7 ? 1 : -1;
           var y0 = s.top + s.height * rand(0.14, 0.26);
           for (var w = 0; w < 2; w++) {
@@ -592,10 +908,13 @@
       var pal = getPalette(st, 'spring');
       var isDark = st.theme === 'dark';
       var s = st.layout.stage;
+      var dn = getDayNight(st);
+      var wv = weather.values;
       flowerPts.length = 0;
 
+      sky.render(ctx, st, wv);
       drawAmbientWash(ctx, st, pal, isDark);
-      drawSunbeams(ctx, st, pal.ray, isDark, wind.noise2, 1);
+      drawSunbeams(ctx, st, pal.ray, isDark, wind.noise2, dn.sunAlpha * (1 - wv.cloudCover * 0.8));
       drawBokehOrbs(ctx, st, bokeh, isDark);
 
       // 阵风丝带
@@ -701,6 +1020,20 @@
         var sc = p.sz * p.z * (near ? 1.28 : 1);
         drawSprite(ctx, sp, p.x, p.y, sc, sc * Math.max(0.15, Math.abs(fl)), p.rot, (near ? 0.74 : 0.94) * (0.72 + 0.28 * Math.abs(fl)));
       }
+      // 春日偶发细雨（柔细淡雅斜丝）
+      if (weather.values.precip > 0.04) {
+        var dAct = Math.ceil(drizzle.length * clamp(weather.values.precip, 0.15, 1));
+        ctx.save(); ctx.lineCap = 'round';
+        ctx.strokeStyle = isDark ? 'rgba(186, 224, 248, 0.42)' : 'rgba(132, 178, 214, 0.34)';
+        ctx.lineWidth = 1.0;
+        var baD = ctx.globalAlpha;
+        for (var dr = 0; dr < dAct; dr++) {
+          var dp = drizzle[dr];
+          ctx.globalAlpha = baD * dp.a * weather.values.precip;
+          ctx.beginPath(); ctx.moveTo(dp.x, dp.y); ctx.lineTo(dp.x + dp.vx * 0.036, dp.y + dp.len); ctx.stroke();
+        }
+        ctx.restore();
+      }
       // 凤尾彩蝶
       for (var b = 0; b < butterflies.length; b++) drawAnimeButterfly(ctx, st, butterflies[b], isDark);
       // 花粉光尘粒子
@@ -718,11 +1051,11 @@
       ctx.restore();
     }
 
-    function resize(st) { buildScenery(st); }
+    function resize(st) { buildScenery(st); sky.init(st); }
 
     return {
       init: init, resize: resize, update: update, renderBack: renderBack, renderFront: renderFront, triggerEvent: triggerEvent,
-      getDebugState: function () { return { petals: petals.length, butterflies: butterflies.length, swallows: swallows.length }; }
+      getDebugState: function () { return { weatherPhase: weather.getPhase(), petals: petals.length, butterflies: butterflies.length, swallows: swallows.length }; }
     };
   }
 
@@ -731,14 +1064,14 @@
   // =========================================================================
   function createSummerScene() {
     var wind = NS.art.createWindField({ baseMean: 12, surgeMax: 130, sustainedMax: 165 });
-    var weatherPhase = 'clear'; // 'clear' | 'shower_in' | 'rain' | 'storm' | 'shower_out'
-    var weatherTimer = 18;
+    var weather = NS.art.createWeatherSystem('summer');
+    var sky = createSkySystem();
     var rainIntensity = 0;
     var stormIntensity = 0;
-    var showerCount = 0;
+    var prevPhase = 'clear';
     var rainDrops = [], ripples = [], splashes = [], fireflies = [], bokeh = [], motes = [];
     var frog = null, dragonfly = null, dragonflyTimer = 5, lastState = null;
-    var lightning = null, lightningTimer = 3.2, flashAlpha = 0;
+    var lightning = null, lightningTimer = 2.6, sheetTimer = 1.8, flashAlpha = 0;
 
     function spawnDrop(s, seeded) {
       return {
@@ -761,38 +1094,49 @@
     }
 
     function spawnLightning(s) {
-      // 在左上或右上留白天空区生成淡雅二次元闪电（绝不压在正中正文上）
+      // 在左上或右上留白天空区生成淡雅二次元多叉闪电（绝不压在正中正文上）
       var onLeft = Math.random() < 0.5;
-      var x = onLeft ? rand(s.left + 40, s.left + Math.min(250, s.width * 0.22)) : rand(s.right - Math.min(250, s.width * 0.22), s.right - 40);
+      var margin = Math.min(270, s.width * 0.23);
+      var x = onLeft ? rand(s.left + 44, s.left + margin) : rand(s.right - margin, s.right - 44);
       var y = s.top;
       var mainPts = [[x, y]];
       var branches = [];
-      var targetY = s.top + rand(s.height * 0.32, s.height * 0.52);
+      var targetY = s.top + rand(s.height * 0.36, s.height * 0.58);
       while (y < targetY) {
-        y += rand(24, 46);
-        x += rand(-26, 26);
+        y += rand(20, 42);
+        x += rand(-28, 28);
+        x = onLeft ? clamp(x, s.left + 16, s.left + margin + 36) : clamp(x, s.right - margin - 36, s.right - 16);
         mainPts.push([x, y]);
-        if (branches.length < 2 && y > s.top + 60 && Math.random() < 0.45) {
+        if (branches.length < 4 && y > s.top + 48 && Math.random() < 0.48) {
           var bx = x, by = y, bPts = [[bx, by]];
           var bDir = Math.random() < 0.5 ? -1 : 1;
-          for (var k = 0; k < 3; k++) { bx += bDir * rand(14, 30); by += rand(18, 34); bPts.push([bx, by]); }
+          var segs = 3 + ((Math.random() * 2) | 0);
+          for (var k = 0; k < segs; k++) {
+            bx += bDir * rand(14, 30) + rand(-6, 6);
+            by += rand(16, 32);
+            bPts.push([bx, by]);
+            // 偶发三级细叉
+            if (k === 1 && branches.length < 4 && Math.random() < 0.42) {
+              branches.push([[bx, by], [bx - bDir * rand(10, 20), by + rand(14, 24)], [bx - bDir * rand(16, 28), by + rand(26, 40)]]);
+            }
+          }
           branches.push(bPts);
         }
       }
-      lightning = { main: mainPts, branches: branches, life: 0.32, max: 0.32 };
-      flashAlpha = 0.15; // 克制柔和的云层微闪，不刺眼
+      lightning = { main: mainPts, branches: branches, life: 0.68, max: 0.68 };
+      flashAlpha = 0.22; // 柔和云层瞬闪，兼具戏剧感又不刺眼
     }
 
     function init(st) {
       lastState = st;
       var s = st.layout.stage;
       var pal = getPalette(st, 'summer');
-      weatherPhase = 'clear';
-      weatherTimer = rand(18, 25);
-      rainIntensity = 0;
-      stormIntensity = 0;
-      showerCount = 0;
-      lightning = null; flashAlpha = 0; lightningTimer = 2.5;
+      weather = NS.art.createWeatherSystem('summer');
+      prevPhase = weather.getPhase();
+      sky.init(st);
+      rainIntensity = weather.values.precip;
+      stormIntensity = weather.values.storm;
+      lightning = null; flashAlpha = 0; lightningTimer = 2.4; sheetTimer = 1.6;
       wind.setSustained(0);
 
       var nRain = clamp(Math.round((s.width * s.height) / 11500), 64, 130);
@@ -840,22 +1184,32 @@
       var s = lastState ? lastState.layout.stage : { left: 0, top: 0, right: 1280, bottom: 800, width: 1280, height: 800 };
       var comp = lastState ? lastState.layout.composer : null;
       if (name === 'rain') {
-        weatherPhase = 'rain'; weatherTimer = 16; rainIntensity = 0.88; stormIntensity = 0;
-        wind.setSustained(0.2);
+        weather.forceState('rain', true);
+        rainIntensity = 0.88; stormIntensity = 0;
+        wind.setSustained(0.24);
         for (var i = 0; i < 6; i++) {
           if (comp) addRipple(rand(comp.left + 20, comp.right - 20), comp.top + 1, rand(10, 18), 2);
           addRipple(rand(s.left + 40, s.right - 40), s.bottom - 6, rand(12, 22), 2);
         }
       } else if (name === 'storm') {
-        weatherPhase = 'storm'; weatherTimer = 15; rainIntensity = 1.0; stormIntensity = 0.95;
-        wind.setSustained(0.85);
+        weather.forceState('storm', true);
+        rainIntensity = 1.0; stormIntensity = 1.0;
+        wind.setSustained(0.88);
         wind.triggerSurge(1.0, s.width);
         spawnLightning(s);
-        lightningTimer = rand(2.8, 4.8);
+        lightningTimer = rand(2.4, 4.4);
         for (var k = 0; k < 8; k++) {
           if (comp) addRipple(rand(comp.left + 16, comp.right - 16), comp.top + 1, rand(12, 22), 3);
           addRipple(rand(s.left + 30, s.right - 30), s.bottom - 6, rand(14, 24), 3);
         }
+      } else if (name === 'after_rain' || name === 'rainbow') {
+        weather.forceState('after_rain', true);
+        rainIntensity = 0; stormIntensity = 0; lightning = null; flashAlpha = 0;
+        wind.setSustained(0.1);
+      } else if (name === 'clear') {
+        weather.forceState('clear', true);
+        rainIntensity = 0; stormIntensity = 0; lightning = null; flashAlpha = 0;
+        wind.setSustained(0);
       }
     }
 
@@ -863,62 +1217,43 @@
       lastState = st;
       var s = st.layout.stage, comp = st.layout.composer, rm = st.reducedMotion;
       var pal = getPalette(st, 'summer');
-      wind.update(dt, st.time, s.width);
+      var dn = getDayNight(st);
+      var wv = weather.update(dt, rm);
+      var curPhase = weather.getPhase();
+      rainIntensity = rm ? 0 : wv.precip;
+      stormIntensity = rm ? 0 : wv.storm;
 
-      // 晴夏 ↔ 细雨 ↔ 偶发雷暴雨状态机
+      if (!rm && curPhase === 'storm' && prevPhase !== 'storm') {
+        spawnLightning(s);
+        wind.triggerSurge(0.95, s.width);
+        lightningTimer = rand(1.8, 3.4);
+      }
+      prevPhase = curPhase;
+
+      wind.setSustained(rm ? 0 : clamp((wv.wind - 0.1) * 0.95, 0, 0.9));
+      wind.update(dt, st.time, s.width);
+      sky.update(dt, st, wv.cloudCover);
+
+      // 雷暴雨阶段自动触发分叉闪电与偶发云层远闪
       if (rm) {
-        weatherPhase = 'clear'; rainIntensity = 0; stormIntensity = 0; lightning = null; flashAlpha = 0; wind.setSustained(0);
-      } else {
-        weatherTimer -= dt;
-        if (weatherPhase === 'clear') {
-          rainIntensity = Math.max(0, rainIntensity - dt * 0.35);
-          stormIntensity = Math.max(0, stormIntensity - dt * 0.45);
-          wind.setSustained(lerp(wind.state.sustained, 0, dt * 1.5));
-          if (weatherTimer <= 0) {
-            showerCount++;
-            weatherPhase = 'shower_in';
-            weatherTimer = 3.2;
-          }
-        } else if (weatherPhase === 'shower_in') {
-          rainIntensity = clamp(rainIntensity + dt * 0.4, 0, 1);
-          wind.setSustained(lerp(wind.state.sustained, 0.22, dt * 1.2));
-          if (rainIntensity >= 0.96 || weatherTimer <= 0) {
-            // 每 2~3 次阵雨里偶发一次雷暴雨
-            if (showerCount % 2 === 0 && Math.random() < 0.65) {
-              weatherPhase = 'storm'; weatherTimer = rand(12, 16);
-              spawnLightning(s); lightningTimer = rand(2.8, 5.0);
-            } else {
-              weatherPhase = 'rain'; weatherTimer = rand(13, 18);
-            }
-          }
-        } else if (weatherPhase === 'rain') {
-          rainIntensity = lerp(rainIntensity, 0.85, dt * 2);
-          stormIntensity = Math.max(0, stormIntensity - dt * 0.5);
-          if (weatherTimer <= 0) { weatherPhase = 'shower_out'; weatherTimer = 3.6; }
-        } else if (weatherPhase === 'storm') {
-          rainIntensity = 1.0;
-          stormIntensity = clamp(stormIntensity + dt * 0.8, 0, 1);
-          wind.setSustained(lerp(wind.state.sustained, 0.85, dt * 1.5));
-          lightningTimer -= dt;
-          if (lightningTimer <= 0) {
-            spawnLightning(s);
-            wind.triggerSurge(0.9, s.width);
-            lightningTimer = rand(3.2, 5.6);
-          }
-          if (weatherTimer <= 0) { weatherPhase = 'shower_out'; weatherTimer = 4.2; }
-        } else if (weatherPhase === 'shower_out') {
-          rainIntensity = clamp(rainIntensity - dt * 0.28, 0, 1);
-          stormIntensity = clamp(stormIntensity - dt * 0.45, 0, 1);
-          wind.setSustained(lerp(wind.state.sustained, 0, dt * 1.2));
-          if (rainIntensity <= 0.02 || weatherTimer <= 0) {
-            rainIntensity = 0; stormIntensity = 0; weatherPhase = 'clear'; weatherTimer = rand(20, 28);
-          }
+        lightning = null; flashAlpha = 0;
+      } else if (stormIntensity > 0.52 || curPhase === 'storm') {
+        lightningTimer -= dt;
+        if (lightningTimer <= 0) {
+          spawnLightning(s);
+          wind.triggerSurge(0.9, s.width);
+          lightningTimer = rand(1.8, 3.4);
+        }
+        sheetTimer -= dt;
+        if (sheetTimer <= 0 && !lightning) {
+          flashAlpha = Math.max(flashAlpha, 0.12);
+          sheetTimer = rand(2.2, 4.5);
         }
       }
 
       // 闪电衰减
       if (lightning) { lightning.life -= dt; if (lightning.life <= 0) lightning = null; }
-      flashAlpha = Math.max(0, flashAlpha - dt * 0.55);
+      flashAlpha = Math.max(0, flashAlpha - dt * 0.52);
 
       // 雨丝与输入框上沿/底边碰撞水花
       if (rainIntensity > 0.02) {
@@ -1029,8 +1364,8 @@
         if (bokeh[bi].x > s.right + 60) bokeh[bi].x = s.left - 60;
       }
 
-      // 晴夏蜻蜓
-      if (!rm && rainIntensity < 0.2) {
+      // 晴夏白昼蜻蜓（入夜或下雨时离开）
+      if (!rm && rainIntensity < 0.2 && dn.daylight > 0.42) {
         if (!dragonfly) {
           dragonflyTimer -= dt;
           if (dragonflyTimer <= 0) {
@@ -1052,7 +1387,7 @@
             if (dragonfly.x > s.right + 60 || dragonfly.y < s.top - 60) dragonfly = null;
           }
         }
-      } else if (rainIntensity > 0.35 && dragonfly) {
+      } else if ((rainIntensity > 0.35 || dn.daylight <= 0.42) && dragonfly) {
         dragonfly.phase = 'exit';
         dragonfly.x += 220 * dt; dragonfly.y -= 80 * dt;
         if (dragonfly.x > s.right + 60) dragonfly = null;
@@ -1063,12 +1398,15 @@
       var pal = getPalette(st, 'summer');
       var isDark = st.theme === 'dark';
       var s = st.layout.stage, comp = st.layout.composer;
+      var dn = getDayNight(st);
+      var wv = weather.values;
+      sky.render(ctx, st, wv);
       drawAmbientWash(ctx, st, pal, isDark);
 
-      // 晴天散景与柔和阳光光束
+      // 晴天散景与柔和阳光光束（随昼夜与云量自然渐隐）
       if (stormIntensity < 0.6) {
         drawBokehOrbs(ctx, st, bokeh, isDark);
-        drawSunbeams(ctx, st, [216, 246, 255], isDark, wind.noise2, (1 - rainIntensity * 0.75) * 0.7);
+        drawSunbeams(ctx, st, [216, 246, 255], isDark, wind.noise2, (1 - rainIntensity * 0.75) * 0.75 * dn.sunAlpha);
       }
 
       // 阵雨/雷暴雨天空薄雾（淡雅半透明，确保正文清晰）
@@ -1104,18 +1442,23 @@
       }
       if (lightning) {
         var lk = lightning.life / lightning.max;
-        var flicker = lk > 0.65 ? 1 : (lk > 0.45 ? 0.35 : lk / 0.45);
+        // 双脉冲自然闪烁曲线（主闪 → 微暗 → 二次电弧复亮 → 淡出）
+        var flicker = lk > 0.72 ? 1.0 : (lk > 0.56 ? 0.28 : (lk > 0.38 ? 0.92 : lk / 0.38));
         ctx.save();
         ctx.globalAlpha *= flicker;
         ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-        function strokeBolt(pts, wGlow, wCore) {
+        function strokeBolt(pts, wOuter, wMid, wCore) {
           ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
           for (var i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
-          ctx.strokeStyle = pal.lightningGlow; ctx.lineWidth = wGlow; ctx.stroke();
-          ctx.strokeStyle = pal.lightning; ctx.lineWidth = wCore; ctx.stroke();
+          ctx.strokeStyle = isDark ? 'rgba(148, 178, 255, 0.24)' : 'rgba(128, 158, 232, 0.26)';
+          ctx.lineWidth = wOuter; ctx.stroke();
+          ctx.strokeStyle = pal.lightningGlow;
+          ctx.lineWidth = wMid; ctx.stroke();
+          ctx.strokeStyle = isDark ? '#ffffff' : pal.lightning;
+          ctx.lineWidth = wCore; ctx.stroke();
         }
-        strokeBolt(lightning.main, 7.5, 2.0);
-        for (var bi = 0; bi < lightning.branches.length; bi++) strokeBolt(lightning.branches[bi], 4.2, 1.1);
+        strokeBolt(lightning.main, 13.0, 5.5, 2.2);
+        for (var bi = 0; bi < lightning.branches.length; bi++) strokeBolt(lightning.branches[bi], 7.0, 3.2, 1.15);
         ctx.restore();
       }
 
@@ -1208,8 +1551,10 @@
       // 水雾光尘粒子
       drawMoteParticles(ctx, st, motes, isDark, 1 - stormIntensity * 0.5);
 
-      // 带柔光拖尾的萤火虫
-      var flyVis = (isDark ? 0.94 : 0.72) * (1 - rainIntensity * 0.6);
+      // 带柔光拖尾的萤火虫（黄昏渐亮，入夜漫舞盛放）
+      var dn = getDayNight(st);
+      var nightBoost = clamp(0.38 + dn.duskness * 0.42 + dn.nightness * 0.85, 0.38, 1.25);
+      var flyVis = (isDark ? 0.94 : 0.72) * nightBoost * (1 - rainIntensity * 0.62);
       if (flyVis > 0.08) {
         ctx.save(); ctx.globalCompositeOperation = isDark ? 'lighter' : 'source-over';
         var bA2 = ctx.globalAlpha;
@@ -1236,6 +1581,7 @@
 
     function resize(st) {
       lastState = st; ripples = []; splashes = [];
+      sky.init(st);
       var s = st.layout.stage;
       var anchor = resolveCornerAnchor(st.layout, true, 118);
       if (frog) {
@@ -1254,9 +1600,11 @@
       init: init, resize: resize, update: update, renderBack: renderBack, renderFront: renderFront, triggerEvent: triggerEvent,
       getDebugState: function () {
         return {
-          weatherPhase: weatherPhase,
+          weatherPhase: weather.getPhase(),
           rainIntensity: rainIntensity,
           stormIntensity: stormIntensity,
+          rainbow: weather.values.rainbow,
+          hasLightning: !!lightning,
           ripples: ripples.length,
           frogState: frog ? frog.state : null,
           hasDragonfly: !!dragonfly
@@ -1270,9 +1618,11 @@
   // =========================================================================
   function createAutumnScene() {
     var wind = NS.art.createWindField({ baseMean: 18, surgeMax: 180, sustainedMax: 230 });
-    var trees = [], reeds = [], leaves = [], settled = [], ribbons = [], motes = [], bokeh = [], flecks = [];
+    var weather = NS.art.createWeatherSystem('autumn');
+    var sky = createSkySystem();
+    var trees = [], reeds = [], leaves = [], settled = [], ribbons = [], motes = [], bokeh = [], flecks = [], mistDrops = [];
     var drawList = [], leafPts = [];
-    var geese = null, geeseTimer = 11, gust = 0, gustTarget = 0, gustTimer = 8, lastState = null;
+    var geese = null, geeseTimer = 11, gust = 0, prevPhase = 'clear', lastState = null;
 
     function autumnItemFactory(t, depth, tip) {
       var roll = Math.random();
@@ -1339,7 +1689,15 @@
       lastState = st;
       var s = st.layout.stage;
       var pal = getPalette(st, 'autumn');
+      weather = NS.art.createWeatherSystem('autumn');
+      prevPhase = weather.getPhase();
+      sky.init(st);
       buildScenery(st);
+
+      mistDrops = [];
+      for (var md = 0; md < 34; md++) {
+        mistDrops.push({ x: rand(s.left - 30, s.right + 80), y: rand(s.top, s.bottom), len: rand(10, 18), vy: rand(340, 460), vx: rand(-60, -30), a: rand(0.14, 0.28) });
+      }
 
       leaves = [];
       var count = st.reducedMotion ? 16 : 36;
@@ -1351,9 +1709,7 @@
       }
 
       ribbons = []; flecks = [];
-      gust = st.reducedMotion ? 0 : 0.12;
-      gustTarget = 0;
-      gustTimer = rand(8, 14);
+      gust = st.reducedMotion ? 0 : 0.14;
       wind.setSustained(0);
 
       if (st.reducedMotion) geese = null;
@@ -1371,14 +1727,13 @@
     }
 
     function triggerEvent(name) {
+      if (lastState && lastState.reducedMotion) return;
+      var s = lastState ? lastState.layout.stage : { left: 0, top: 0, width: 1280, height: 800 };
       if (name === 'gust' || name === 'gale') {
-        if (lastState && lastState.reducedMotion) return;
-        var s = lastState ? lastState.layout.stage : { left: 0, top: 0, width: 1280, height: 800 };
         var isGale = name === 'gale';
+        weather.forceState('gale', true);
         gust = isGale ? 0.96 : 0.88;
-        gustTarget = 1.0;
-        gustTimer = isGale ? 7.5 : 4.2;
-        wind.setSustained(isGale ? 0.95 : 0.75);
+        wind.setSustained(isGale ? 0.95 : 0.78);
         wind.triggerSurge(isGale ? 1.25 : 1.0, s.width);
         for (var i = 0; i < (isGale ? 4 : 3); i++) {
           ribbons.push({
@@ -1387,10 +1742,13 @@
             len: rand(200, 340), amp: rand(16, 32), vx: rand(440, 620), a: rand(0.45, 0.74), gale: isGale
           });
         }
-        // 大风瞬间从枝头和左侧卷入一批秋叶与金色碎屑
         for (var j = 0; j < (isGale ? 16 : 8); j++) {
           spawnLeaf(s, false, s.left - rand(10, 120), rand(s.top, s.bottom * 0.7));
         }
+      } else if (name === 'mist' || name === 'autumn_mist') {
+        weather.forceState('autumn_mist', true);
+      } else if (name === 'clear') {
+        weather.forceState('clear', true);
       }
     }
 
@@ -1398,32 +1756,41 @@
       lastState = st;
       var s = st.layout.stage, comp = st.layout.composer, rm = st.reducedMotion;
       var pal = getPalette(st, 'autumn');
+      var dn = getDayNight(st);
       var mul = rm ? 0.22 : 1;
-      wind.update(dt, st.time, s.width);
+      var wv = weather.update(dt, rm);
+      var curPhase = weather.getPhase();
 
-      // 微风 ↔ 偶发大风状态机
+      if (!rm && curPhase === 'gale' && prevPhase !== 'gale') {
+        wind.triggerSurge(1.15, s.width);
+      }
+      prevPhase = curPhase;
+
+      // 由统一气象系统平滑驱动微风 / 偶发大风 / 微凉秋雾
       if (rm) {
-        gust = 0; gustTarget = 0; wind.setSustained(0);
+        gust = 0; wind.setSustained(0);
       } else {
-        gustTimer -= dt;
-        if (gustTarget > 0.2) {
-          gust = lerp(gust, gustTarget, dt * 2.2);
-          wind.setSustained(lerp(wind.state.sustained, gust * 0.95, dt * 2));
+        gust = lerp(gust, wv.wind, Math.min(1, dt * 1.8));
+        wind.setSustained(clamp((gust - 0.16) * 1.15, 0, 0.96));
+        if (gust > 0.56) {
           if (Math.random() < dt * 2.8 && ribbons.length < 5) spawnRibbon(s, gust > 0.75);
           if (Math.random() < dt * 10 && flecks.length < 44) {
             flecks.push({ x: s.left - 10, y: rand(s.top + 30, s.bottom - 30), vx: rand(240, 440), vy: rand(-28, 36), r: rand(1.4, 3.0), rot: rand(0, TAU), col: Math.random() < 0.55 ? pal.ginkgoA : pal.mapleB, life: rand(1.4, 2.8), max: 2.8 });
           }
-          if (gustTimer <= 0) { gustTarget = 0; gustTimer = rand(12, 18); }
-        } else {
-          gust = lerp(gust, 0.08, dt * 0.9);
-          wind.setSustained(lerp(wind.state.sustained, 0, dt * 1.1));
-          if (gustTimer <= 0) {
-            gustTarget = rand(0.82, 1.0);
-            gustTimer = rand(5.5, 8.5); // 偶发持续大风波
-            wind.triggerSurge(1.15, s.width);
+        }
+        if (wv.precip > 0.05) {
+          var mAct = Math.ceil(mistDrops.length * clamp(wv.precip * 2.5, 0.2, 1));
+          for (var md = 0; md < mAct; md++) {
+            var mp = mistDrops[md];
+            mp.x += mp.vx * dt; mp.y += mp.vy * dt;
+            if (mp.y > s.bottom + 10 || mp.x < s.left - 60) {
+              mp.x = rand(s.left - 20, s.right + 100); mp.y = rand(s.top - 50, s.top - 6);
+            }
           }
         }
       }
+      wind.update(dt, st.time, s.width);
+      sky.update(dt, st, wv.cloudCover);
 
       // 大风吹起输入框上沿停留的落叶
       if (gust > 0.58 && settled.length > 0 && Math.random() < dt * 4.5) {
@@ -1478,7 +1845,7 @@
           geese.x += geese.speed * dt;
           geese.y += Math.sin(st.time * 0.45) * 4 * dt;
           if (geese.x > s.right + 140) geese = null;
-        } else {
+        } else if (dn.nightness < 0.72) {
           geeseTimer -= dt;
           if (geeseTimer <= 0) { spawnGeese(s, false); geeseTimer = rand(14, 22); }
         }
@@ -1503,10 +1870,13 @@
       var pal = getPalette(st, 'autumn');
       var isDark = st.theme === 'dark';
       var s = st.layout.stage, comp = st.layout.composer;
+      var dn = getDayNight(st);
+      var wv = weather.values;
       leafPts.length = 0;
 
+      sky.render(ctx, st, wv);
       drawAmbientWash(ctx, st, pal, isDark);
-      drawSunbeams(ctx, st, pal.ray, isDark, wind.noise2, 0.9);
+      drawSunbeams(ctx, st, pal.ray, isDark, wind.noise2, 0.9 * dn.sunAlpha * (1 - wv.cloudCover * 0.78));
       drawBokehOrbs(ctx, st, bokeh, isDark);
 
       // 阵风/大风风痕丝带
@@ -1601,16 +1971,30 @@
         }
         ctx.restore();
       }
+      // 秋雾微雨细丝
+      if (weather.values.precip > 0.05) {
+        var mAct = Math.ceil(mistDrops.length * clamp(weather.values.precip * 2.5, 0.2, 1));
+        ctx.save(); ctx.lineCap = 'round';
+        ctx.strokeStyle = isDark ? 'rgba(184, 200, 222, 0.34)' : 'rgba(148, 166, 188, 0.28)';
+        ctx.lineWidth = 0.95;
+        var baM = ctx.globalAlpha;
+        for (var md = 0; md < mAct; md++) {
+          var mp = mistDrops[md];
+          ctx.globalAlpha = baM * mp.a * clamp(weather.values.precip * 2.8, 0, 1);
+          ctx.beginPath(); ctx.moveTo(mp.x, mp.y); ctx.lineTo(mp.x + mp.vx * 0.036, mp.y + mp.len); ctx.stroke();
+        }
+        ctx.restore();
+      }
       // 金色秋日光尘粒子
       drawMoteParticles(ctx, st, motes, isDark, 1);
     }
 
-    function resize(st) { buildScenery(st); }
+    function resize(st) { buildScenery(st); sky.init(st); }
 
     return {
       init: init, resize: resize, update: update, renderBack: renderBack, renderFront: renderFront, triggerEvent: triggerEvent,
       getDebugState: function () {
-        return { gust: gust, settledLeaves: settled.length, geeseCount: geese ? geese.birds.length : 0, ribbons: ribbons.length };
+        return { weatherPhase: weather.getPhase(), gust: gust, settledLeaves: settled.length, geeseCount: geese ? geese.birds.length : 0, ribbons: ribbons.length };
       }
     };
   }
@@ -1620,9 +2004,11 @@
   // =========================================================================
   function createWinterScene() {
     var wind = NS.art.createWindField({ baseMean: 10, surgeMax: 160, sustainedMax: 240 });
+    var weather = NS.art.createWeatherSystem('winter');
+    var sky = createSkySystem();
     var trees = [], crystals = [], dust = [], bokeh = [], stars = [], shakePuffs = [], ribbons = [];
     var drawList = [], scarfNodes = [];
-    var frostLevel = 0.55, blizzardIntensity = 0, blizzardTarget = 0, blizzardTimer = 14;
+    var frostLevel = 0.55, blizzardIntensity = 0, prevPhase = 'snow';
     var shakeTimer = 7, shakeAmt = 0, snowmanX = 0, lastState = null;
 
     function winterItemFactory(t, depth, tip) {
@@ -1662,6 +2048,9 @@
       lastState = st;
       var s = st.layout.stage;
       var pal = getPalette(st, 'winter');
+      weather = NS.art.createWeatherSystem('winter');
+      prevPhase = weather.getPhase();
+      sky.init(st);
       buildScenery(st);
 
       var nCrys = st.reducedMotion ? 16 : 38;
@@ -1690,24 +2079,31 @@
       }
 
       frostLevel = 0.55;
-      blizzardIntensity = 0; blizzardTarget = 0; blizzardTimer = rand(14, 22);
+      blizzardIntensity = 0;
       wind.setSustained(0);
       shakeTimer = rand(6, 11); shakeAmt = 0; shakePuffs = []; ribbons = [];
       initScarf(snowmanX + 9, s.bottom - 48);
     }
 
     function triggerEvent(name) {
+      if (lastState && lastState.reducedMotion) return;
+      var s = lastState ? lastState.layout.stage : { left: 0, top: 0, width: 1280, height: 800 };
       if (name === 'blizzard' || name === 'storm' || name === 'gust') {
-        if (lastState && lastState.reducedMotion) return;
-        var s = lastState ? lastState.layout.stage : { left: 0, top: 0, width: 1280, height: 800 };
-        blizzardIntensity = 0.92;
-        blizzardTarget = 1.0;
-        blizzardTimer = 13;
+        weather.forceState('blizzard', true);
+        blizzardIntensity = 0.95;
         wind.setSustained(0.95);
         wind.triggerSurge(1.2, s.width);
         for (var i = 0; i < 4; i++) {
           ribbons.push({ x: rand(s.left, s.left + s.width * 0.9), y: rand(s.top + 40, s.bottom - 40), len: rand(220, 380), amp: rand(10, 22), vx: rand(480, 680), a: rand(0.34, 0.58) });
         }
+      } else if (name === 'clear_frost' || name === 'aurora') {
+        weather.forceState('clear_frost', true);
+        blizzardIntensity = 0;
+        wind.setSustained(0);
+      } else if (name === 'snow' || name === 'clear') {
+        weather.forceState('snow', true);
+        blizzardIntensity = 0;
+        wind.setSustained(0);
       }
     }
 
@@ -1742,32 +2138,29 @@
       lastState = st;
       var s = st.layout.stage, rm = st.reducedMotion;
       var mul = rm ? 0.24 : 1;
-      wind.update(dt, st.time, s.width);
+      var wv = weather.update(dt, rm);
+      var curPhase = weather.getPhase();
 
-      // 静谧飘雪 ↔ 偶发暴风雪状态机
+      if (!rm && curPhase === 'blizzard' && prevPhase !== 'blizzard') {
+        wind.triggerSurge(1.15, s.width);
+      }
+      if (!rm && prevPhase === 'blizzard' && curPhase !== 'blizzard') {
+        shakeTimer = 0.8; // 暴风雪停歇后雪人抖一抖雪
+      }
+      prevPhase = curPhase;
+
+      // 由统一气象系统驱动：静谧飘雪 ↔ 偶发暴风雪 ↔ 晴冷星雪（夜现极光）
       if (rm) {
-        blizzardIntensity = 0; blizzardTarget = 0; wind.setSustained(0);
+        blizzardIntensity = 0; wind.setSustained(0);
       } else {
-        blizzardTimer -= dt;
-        if (blizzardTarget > 0.2) {
-          blizzardIntensity = lerp(blizzardIntensity, blizzardTarget, dt * 1.2);
-          wind.setSustained(lerp(wind.state.sustained, blizzardIntensity * 0.95, dt * 1.4));
-          if (Math.random() < dt * 2.8 && ribbons.length < 5) {
-            ribbons.push({ x: s.left - 240, y: rand(s.top + 30, s.bottom - 30), len: rand(220, 380), amp: rand(10, 22), vx: rand(480, 680), a: rand(0.30, 0.56) });
-          }
-          if (blizzardTimer <= 0) {
-            blizzardTarget = 0; blizzardTimer = rand(18, 26);
-            shakeTimer = 0.8; // 暴风雪停歇后雪人抖一抖雪
-          }
-        } else {
-          blizzardIntensity = lerp(blizzardIntensity, 0, dt * 0.7);
-          wind.setSustained(lerp(wind.state.sustained, 0, dt * 0.9));
-          if (blizzardTimer <= 0) {
-            blizzardTarget = 1.0; blizzardTimer = rand(11, 15);
-            wind.triggerSurge(1.15, s.width);
-          }
+        blizzardIntensity = lerp(blizzardIntensity, wv.storm, Math.min(1, dt * 1.4));
+        wind.setSustained(clamp(blizzardIntensity * 0.96, 0, 0.96));
+        if (blizzardIntensity > 0.48 && Math.random() < dt * 2.8 && ribbons.length < 5) {
+          ribbons.push({ x: s.left - 240, y: rand(s.top + 30, s.bottom - 30), len: rand(220, 380), amp: rand(10, 22), vx: rand(480, 680), a: rand(0.30, 0.56) });
         }
       }
+      wind.update(dt, st.time, s.width);
+      sky.update(dt, st, wv.cloudCover);
 
       frostLevel = Math.min(1, frostLevel + dt * (0.045 + blizzardIntensity * 0.09));
       snowmanX = resolveCornerAnchor(st.layout, true, 82).x;
@@ -1896,6 +2289,7 @@
       var pal = getPalette(st, 'winter');
       var isDark = st.theme === 'dark';
       var s = st.layout.stage;
+      sky.render(ctx, st, weather.values);
       drawAmbientWash(ctx, st, pal, isDark);
       drawBokehOrbs(ctx, st, bokeh, isDark);
 
@@ -1995,6 +2389,7 @@
 
     function resize(st) {
       lastState = st;
+      sky.init(st);
       buildScenery(st);
       var s = st.layout.stage;
       initScarf(snowmanX + 10 * 0.92, s.bottom - 2 - 47 * 0.92);
@@ -2003,7 +2398,14 @@
     return {
       init: init, resize: resize, update: update, renderBack: renderBack, renderFront: renderFront, triggerEvent: triggerEvent,
       getDebugState: function () {
-        return { frostLevel: frostLevel, blizzardIntensity: blizzardIntensity, snowmanX: snowmanX, crystals: crystals.length };
+        return {
+          weatherPhase: weather.getPhase(),
+          frostLevel: frostLevel,
+          blizzardIntensity: blizzardIntensity,
+          aurora: weather.values.aurora,
+          snowmanX: snowmanX,
+          crystals: crystals.length
+        };
       }
     };
   }

@@ -75,10 +75,14 @@
       layout: null,
       theme: 'light',
       bank: null,
+      dayNight: null,
       reducedMotion: queryReducedMotion(),
       mouse: { x: -9999, y: -9999, vx: 0, vy: 0, active: false },
       time: 0
     };
+    this.dayNight = null;
+    this.dayNightCycleSeconds = opts.dayNightCycleSeconds || 210;
+    this.initialTimeOfDay = opts.timeOfDay !== undefined ? opts.timeOfDay : null;
 
     this._onTick = this._tick.bind(this);
     this._onVis = this._vis.bind(this);
@@ -141,6 +145,11 @@
     this.themeDetector.start();
     this.state.theme = this._resolveTheme();
     this.state.bank = art.createSpriteBank(this.state.theme, this.state.dpr);
+    if (art.createDayNightCycle) {
+      this.dayNight = art.createDayNightCycle({ cycleSeconds: this.dayNightCycleSeconds });
+      if (this.initialTimeOfDay !== null) this.dayNight.setPhase(this.initialTimeOfDay);
+      this.state.dayNight = this.dayNight.getState();
+    }
 
     this._syncCanvasSize();
     this.scene = scenes.createScene(this.resolvedSeason());
@@ -239,6 +248,9 @@
     this.lastNow = now;
     var dt = Math.min(0.05, Math.max(0.001, isNaN(rawDt) ? 0.016 : rawDt));
     this.state.time += dt;
+    if (this.dayNight) {
+      this.state.dayNight = this.dayNight.update(dt, this.state.reducedMotion);
+    }
 
     // 衰减鼠标速度向量
     this.state.mouse.vx *= Math.pow(0.08, dt);
@@ -327,6 +339,13 @@
     if (this.canvas) this._render();
   };
 
+  Engine.prototype.setTimeOfDay = function (val) {
+    if (this.dayNight) {
+      this.state.dayNight = this.dayNight.setPhase(val);
+      if (this.canvas) this._render();
+    }
+  };
+
   Engine.prototype.triggerEvent = function (name) {
     if (this.scene && typeof this.scene.triggerEvent === 'function') {
       this.scene.triggerEvent(name);
@@ -335,6 +354,8 @@
   };
 
   Engine.prototype.getState = function () {
+    var dn = this.state.dayNight;
+    var dbg = (this.scene && this.scene.getDebugState) ? this.scene.getDebugState() : null;
     return {
       season: this.season,
       resolvedSeason: this.resolvedSeason(),
@@ -342,6 +363,8 @@
       resolvedTheme: this.state.theme,
       enabled: this.enabled,
       reducedMotion: this.state.reducedMotion,
+      dayNight: dn ? { phase: dn.phase, period: dn.period, nightness: dn.nightness } : null,
+      weather: dbg ? (dbg.weatherPhase || null) : null,
       layout: this.state.layout
     };
   };
@@ -375,6 +398,7 @@
     setSeason: function (s) { if (inst) inst.setSeason(s); },
     setEnabled: function (b) { if (inst) inst.setEnabled(b); },
     setTheme: function (t) { if (inst) inst.setTheme(t); },
+    setTimeOfDay: function (v) { if (inst) inst.setTimeOfDay(v); },
     triggerEvent: function (name) { if (inst) inst.triggerEvent(name); },
     getState: function () { return inst ? inst.getState() : null; },
     unmount: function () { if (inst) { inst.unmount(); inst = null; } },
