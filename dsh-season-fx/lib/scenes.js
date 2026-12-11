@@ -70,6 +70,8 @@
     var stormClouds = [];
     var fireworks = [];
     var fireworkTimer = rand(4, 9);
+    var constellation = null;
+    var constTimer = rand(8, 14);
     var meteor = null;
     var meteorTimer = rand(10, 18);
     var moonPos = { x: -999, y: -999, vis: 0 };
@@ -146,6 +148,8 @@
       meteorTimer = rand(10, 18);
       fireworks = [];
       fireworkTimer = rand(3, 7);
+      constellation = null;
+      constTimer = rand(7, 13);
     }
 
     function spawnFirework(s) {
@@ -185,7 +189,34 @@
         }
       }
       if (moonPulse > 0) moonPulse = Math.max(0, moonPulse - dt * 1.6);
-      if (st.reducedMotion) { meteor = null; fireworks.length = 0; return; }
+      if (st.reducedMotion) { meteor = null; fireworks.length = 0; constellation = null; return; }
+      if (dn.starAlpha > 0.52 && (cloudCover || 0) < 0.32 && stars.length >= 16) {
+        if (constellation) {
+          constellation.life -= dt;
+          if (constellation.life <= 0) constellation = null;
+        } else {
+          constTimer -= dt;
+          if (constTimer <= 0) {
+            // 从顶部 24 颗星中挑 4 颗相近亮星，用极细银线悄悄连成迷你星座
+            var seedIdx = (Math.random() * 20) | 0;
+            var picked = [stars[seedIdx]];
+            var used = {}; used[seedIdx] = true;
+            for (var cp = 0; cp < 3; cp++) {
+              var lastS = picked[picked.length - 1], bestI = -1, bestD = 9999;
+              for (var cand = 0; cand < 24; cand++) {
+                if (used[cand]) continue;
+                var dS = Math.hypot(stars[cand].x - lastS.x, stars[cand].y - lastS.y);
+                if (dS > 28 && dS < 180 && dS < bestD) { bestD = dS; bestI = cand; }
+              }
+              if (bestI >= 0) { used[bestI] = true; picked.push(stars[bestI]); }
+            }
+            if (picked.length >= 3) constellation = { pts: picked, life: 4.8, max: 4.8 };
+            constTimer = rand(12, 18);
+          }
+        }
+      } else {
+        constellation = null;
+      }
       var cal = st.calendar || {};
       if (cal.isNewYear && dn.nightness > 0.35 && (cloudCover || 0) < 0.55) {
         fireworkTimer -= dt;
@@ -486,12 +517,35 @@
         ctx.restore();
       }
 
-      // 5) 夜空星辰、柔和弦月与偶发流星（遇厚云/雷暴自动淡隐）
+      // 5) 晴夜淡雅银河星云带 + 偶发星座银线 + 星辰、弦月/满月与流星
       var clearSky = 1 - cloud * 0.82;
       var starVis = dn.starAlpha * clearSky;
+      if (starVis > 0.32) {
+        ctx.save();
+        var mwA = clamp((starVis - 0.32) / 0.68, 0, 1) * (isDark ? 0.14 : 0.09);
+        ctx.translate(s.left + s.width * 0.52, s.top + s.height * 0.12);
+        ctx.rotate(-0.18);
+        var mwG = ctx.createLinearGradient(0, -48, 0, 48);
+        mwG.addColorStop(0, 'rgba(176,184,248,0)');
+        mwG.addColorStop(0.35, 'rgba(176,192,252,' + mwA + ')');
+        mwG.addColorStop(0.55, 'rgba(204,186,255,' + (mwA * 1.15) + ')');
+        mwG.addColorStop(1, 'rgba(176,184,248,0)');
+        ctx.fillStyle = mwG;
+        ctx.fillRect(-s.width * 0.55, -48, s.width * 1.1, 96);
+        ctx.restore();
+      }
       if (starVis > 0.02 && stars.length) {
         ctx.save();
         var ba = ctx.globalAlpha;
+        if (constellation && constellation.pts.length >= 3) {
+          var ca = Math.sin((constellation.life / constellation.max) * Math.PI) * starVis * (isDark ? 0.48 : 0.38);
+          ctx.strokeStyle = 'rgba(224,238,255,' + ca + ')';
+          ctx.lineWidth = 0.85;
+          ctx.beginPath();
+          ctx.moveTo(constellation.pts[0].x, constellation.pts[0].y);
+          for (var ciL = 1; ciL < constellation.pts.length; ciL++) ctx.lineTo(constellation.pts[ciL].x, constellation.pts[ciL].y);
+          ctx.stroke();
+        }
         for (var si = 0; si < stars.length; si++) {
           var sr = stars[si];
           var tw = 0.45 + 0.55 * Math.sin(st.time * sr.sp + sr.ph);
@@ -1886,8 +1940,8 @@
     var rainIntensity = 0;
     var stormIntensity = 0;
     var prevPhase = 'clear';
-    var rainDrops = [], ripples = [], splashes = [], fireflies = [], bokeh = [], motes = [], frogEmotes = [], summerTrees = [], summerDrawList = [], vaporPuffs = [], glassDrops = [], mistHalos = [];
-    var frog = null, dragonfly = null, koi = null, dragonflyTimer = 5, lastState = null, lateCareCooldown = 0;
+    var rainDrops = [], ripples = [], splashes = [], fireflies = [], bokeh = [], motes = [], frogEmotes = [], summerTrees = [], summerDrawList = [], summerLeaves = [], vaporPuffs = [], glassDrops = [], mistHalos = [];
+    var frog = null, dragonfly = null, koi = null, strider = null, dragonflyTimer = 5, lastState = null, lateCareCooldown = 0;
     var lightning = null, lightningTimer = 2.6, sheetTimer = 1.8, flashAlpha = 0, lightningStrikes = 0;
     var lotusBloom = 0.85, lotusPulse = 0;
 
@@ -2103,7 +2157,7 @@
       rainIntensity = weather.values.precip;
       stormIntensity = weather.values.storm;
       lightning = null; flashAlpha = 0; lightningTimer = 2.4; sheetTimer = 1.6; lightningStrikes = 0;
-      frogEmotes = []; vaporPuffs = []; glassDrops = []; mistHalos = []; lateCareCooldown = 0;
+      frogEmotes = []; vaporPuffs = []; glassDrops = []; mistHalos = []; summerLeaves = []; lateCareCooldown = 0;
       lotusBloom = 0.85; lotusPulse = 0;
       buildWillows(st);
       var koiAnchor = resolveCornerAnchor(st.layout, true, 118);
@@ -2111,6 +2165,7 @@
       var koiSpine = [];
       for (var ks = 0; ks < 6; ks++) koiSpine.push({ x: koiCx - ks * 6.2, y: s.bottom - 34 });
       koi = { cx: koiCx, cy: s.bottom - 34, ph: rand(0, TAU), boost: 0, x: koiCx, y: s.bottom - 34, ang: 0, spine: koiSpine, ripTimer: 1.2 };
+      strider = { x: s.left + s.width * 0.35, y: s.bottom - 18, vx: 0, vy: 0, dir: 1, timer: rand(2.5, 5.5) };
       wind.setSustained(0);
 
       var nRain = clamp(Math.round((s.width * s.height) / 11500), 64, 130);
@@ -2268,6 +2323,33 @@
       for (var mh = mistHalos.length - 1; mh >= 0; mh--) {
         mistHalos[mh].r += dt * 62; mistHalos[mh].life -= dt;
         if (mistHalos[mh].life <= 0) mistHalos.splice(mh, 1);
+      }
+      // 点击夏日顶角树枝飘落的翠绿树叶物理
+      for (var slv = summerLeaves.length - 1; slv >= 0; slv--) {
+        var lfS = summerLeaves[slv];
+        var wS = wind.at(lfS.x, lfS.y, st.time, s.width);
+        lfS.vx = lerp(lfS.vx, wS[0] * 0.72 + Math.sin(lfS.ph) * 20, dt * 1.8);
+        lfS.vy = lerp(lfS.vy, 34 + stormIntensity * 28, dt * 1.5);
+        lfS.ph += dt * 3.0; lfS.rot += lfS.vr * dt;
+        lfS.x += lfS.vx * dt; lfS.y += lfS.vy * dt;
+        if (lfS.y > s.bottom + 24 || lfS.x > s.right + 40 || lfS.x < s.left - 40) summerLeaves.splice(slv, 1);
+      }
+      // 晴天荷塘水面轻盈滑行的小水黾（每次蹬水荡开两圈清澈小涟漪）
+      if (strider && !rm && rainIntensity < 0.25) {
+        strider.x += strider.vx * dt; strider.y += strider.vy * dt;
+        strider.vx *= Math.pow(0.08, dt); strider.vy *= Math.pow(0.08, dt);
+        strider.y = clamp(strider.y, s.bottom - 36, s.bottom - 10);
+        if (strider.x < s.left + 40) { strider.x = s.left + 40; strider.dir = 1; }
+        if (strider.x > s.right - 40) { strider.x = s.right - 40; strider.dir = -1; }
+        strider.timer -= dt;
+        if (strider.timer <= 0) {
+          if (Math.random() < 0.35) strider.dir *= -1;
+          strider.vx = strider.dir * rand(110, 175);
+          strider.vy = rand(-18, 18);
+          addRipple(strider.x - strider.dir * 6, strider.y + 2, 14, 0, true);
+          addRipple(strider.x + strider.dir * 4, strider.y + 2, 11, 0, true);
+          strider.timer = rand(2.2, 4.6);
+        }
       }
       // 左下角 6 节脊柱 S 形柔波游动的水墨锦鲤（自然带起水纹涟漪）
       if (koi && !rm) {
@@ -2963,6 +3045,28 @@
         }
       }
 
+      // 晴天荷塘水面滑行的小水黾
+      if (strider && rainIntensity < 0.25) {
+        ctx.save();
+        ctx.translate(strider.x, strider.y);
+        ctx.scale(strider.dir, 1);
+        ctx.strokeStyle = isDark ? 'rgba(182,226,238,0.68)' : 'rgba(66,98,112,0.62)';
+        ctx.lineWidth = 0.9; ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-4, 0); ctx.lineTo(5, 0);
+        ctx.moveTo(0, 0); ctx.lineTo(-9, -4.5); ctx.moveTo(0, 0); ctx.lineTo(-9, 4.5);
+        ctx.moveTo(2, 0); ctx.lineTo(10, -4.0); ctx.moveTo(2, 0); ctx.lineTo(10, 4.0);
+        ctx.stroke();
+        ctx.restore();
+      }
+      // 点击夏日绿荫枝飘落的翠绿树叶
+      if (summerLeaves.length) {
+        var lfASp = st.bank.get('summerLeafA'), lfBSp = st.bank.get('summerLeafB');
+        for (var slv2 = 0; slv2 < summerLeaves.length; slv2++) {
+          var l2 = summerLeaves[slv2];
+          drawSprite(ctx, l2.kind === 'summerLeafA' ? lfASp : lfBSp, l2.x, l2.y, l2.sz, l2.sz * (0.45 + 0.55 * Math.abs(Math.cos(l2.ph))), l2.rot, 0.92);
+        }
+      }
       // 水雾光尘粒子
       drawMoteParticles(ctx, st, motes, isDark, 1 - stormIntensity * 0.5);
 
@@ -3124,10 +3228,13 @@
         wind.triggerSurge(0.9, s.width);
         return true;
       }
-      // 3.5) 点击顶部两角垂柳枝：拂动柳丝并洒下微光水露
-      if ((x < s.left + 230 && y < s.top + 175) || (x > s.right - 230 && y < s.top + 175)) {
+      // 3.5) 点击顶部两角绿荫树枝：摇落一串飘舞的翠绿夏叶并洒下微光水露
+      if ((x < s.left + 250 && y < s.top + 210) || (x > s.right - 250 && y < s.top + 210)) {
         wind.triggerSurge(0.55, s.width);
         var palW = getPalette(lastState, 'summer');
+        for (var slk = 0; slk < 9 && summerLeaves.length < 36; slk++) {
+          summerLeaves.push({ x: x + rand(-46, 46), y: y + rand(-18, 32), vx: rand(-22, 42), vy: rand(12, 34), rot: rand(0, TAU), vr: rand(-2.2, 2.2), ph: rand(0, TAU), sz: rand(0.52, 0.82), kind: slk % 2 ? 'summerLeafA' : 'summerLeafB' });
+        }
         for (var wm = 0; wm < 6 && motes.length < 44; wm++) {
           motes.push({ x: x + rand(-28, 28), y: y + rand(-12, 28), vx: rand(-24, 34), vy: rand(8, 36), life: 0, max: 1.5, sz: rand(5, 8.5), col: palW.moteA, ph: rand(0, TAU), seed: rand(0, 99) });
         }
@@ -3227,6 +3334,7 @@
           koiY: koi ? koi.y : 0,
           koiBoost: koi ? koi.boost : 0,
           lotusBloom: lotusBloom,
+          summerLeaves: summerLeaves.length,
           mistHalos: mistHalos.length,
           frogState: frog ? frog.state : null,
           frogX: frog ? frog.x : 0,
@@ -3594,13 +3702,18 @@
       if (cat && !rm) {
         if (cat.perk > 0) cat.perk = Math.max(0, cat.perk - dt * 1.4);
         if (cat.happy > 0) cat.happy = Math.max(0, cat.happy - dt);
+        // 静思感应：用户超过 20 秒未操作时小橘猫安静闭眼打盹并偶尔冒出小 z
+        cat.sleeping = (st.idleSeconds || 0) > 20 && cat.happy <= 0 && cat.perk <= 0;
+        if (cat.sleeping && Math.random() < dt * 0.45 && catEmotes.length < 3) {
+          catEmotes.push({ text: 'z', x: cat.x + 12, y: cat.y - 24, vy: -14, life: 1.8, max: 1.8 });
+        }
         cat.blinkTimer -= dt;
         if (cat.blinkTimer <= 0) { cat.blink = 1.0; cat.blinkTimer = rand(2.8, 6.0); }
         if (cat.blink > 0) cat.blink = Math.max(0, cat.blink - dt * 6.5);
         cat.earTimer -= dt;
         if (cat.earTimer <= 0) { cat.earTwitch = 1.0; cat.earTimer = rand(3.5, 7.5); }
         if (cat.earTwitch > 0) cat.earTwitch = Math.max(0, cat.earTwitch - dt * 5.0);
-        cat.tailPh += dt * (2.2 + cat.perk * 5.2);
+        cat.tailPh += dt * (cat.sleeping ? 0.8 : (2.2 + cat.perk * 5.2 + (st.activity || 0) * 1.8));
       }
       for (var ce = catEmotes.length - 1; ce >= 0; ce--) {
         catEmotes[ce].y += catEmotes[ce].vy * dt; catEmotes[ce].life -= dt;
@@ -3830,6 +3943,13 @@
           ctx.arc(-5.2, 0.2, 2.8, Math.PI * 1.15, Math.PI * 1.85);
           ctx.moveTo(2.6, -0.8);
           ctx.arc(5.2, 0.2, 2.8, Math.PI * 1.15, Math.PI * 1.85);
+          ctx.stroke();
+        } else if (cat.sleeping) {
+          ctx.strokeStyle = '#483022'; ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(-5.2, -1.2, 2.5, Math.PI * 0.15, Math.PI * 0.85);
+          ctx.moveTo(7.4, -0.2);
+          ctx.arc(5.2, -1.2, 2.5, Math.PI * 0.15, Math.PI * 0.85);
           ctx.stroke();
         } else if (cat.blink > 0.35) {
           ctx.strokeStyle = '#483022'; ctx.lineWidth = 1.5;
@@ -4111,14 +4231,14 @@
     var wind = NS.art.createWindField({ baseMean: 10, surgeMax: 160, sustainedMax: 240 });
     var weather = NS.art.createWeatherSystem('winter');
     var sky = createSkySystem();
-    var trees = [], crystals = [], dust = [], bokeh = [], stars = [], shakePuffs = [], ribbons = [], snowPile = [], breathPuffs = [], emoteBubbles = [];
+    var trees = [], crystals = [], dust = [], bokeh = [], stars = [], shakePuffs = [], ribbons = [], snowPile = [], breathPuffs = [], emoteBubbles = [], plumPetals = [];
     var drawList = [], scarfNodes = [], scarfShortNodes = [];
     var frostLevel = 0.55, blizzardIntensity = 0, prevPhase = 'snow';
     var shakeTimer = 7, shakeAmt = 0, happyTimer = 0, wakeTimer = 0, sleepZTimer = 1.2, snowmanSleeping = false;
     var blinkTimer = 3.5, blinkAmt = 0, breathTimer = 2.6, snowmanX = 0, lastState = null;
     var clickStreak = 0, lastClickTime = -10, spinTimer = 0, huddleAmt = 0;
     var hatStyle = 0, watchTimer = 0, waveTimer = 0, bunnyHop = 0, lateCareCooldown = 0;
-    var burstStars = [];
+    var burstStars = [], miniBall = null, ballTimer = 12;
     var prevKnotX = 0, prevKnotY = 0, hasPrevKnot = false;
 
     function winterItemFactory(t, depth, tip) {
@@ -4231,7 +4351,7 @@
       blinkTimer = rand(2.5, 5.5); blinkAmt = 0; breathTimer = rand(2.0, 4.5);
       clickStreak = 0; lastClickTime = -10; spinTimer = 0; huddleAmt = 0;
       hatStyle = (st.calendar && st.calendar.isChristmas) ? 1 : 0;
-      watchTimer = 0; waveTimer = 0; bunnyHop = 0; lateCareCooldown = 0; burstStars = [];
+      watchTimer = 0; waveTimer = 0; bunnyHop = 0; lateCareCooldown = 0; burstStars = []; plumPetals = []; miniBall = null; ballTimer = rand(12, 20);
       shakePuffs = []; ribbons = []; breathPuffs = []; emoteBubbles = [];
       // 初始输入框微雪堆积（借鉴 greywen/web-weather SnowPile，限高 <= 11px 绝不挡字）
       snowPile = [];
@@ -4488,6 +4608,38 @@
         bsr.x += bsr.vx * dt; bsr.y += bsr.vy * dt; bsr.vx *= Math.pow(0.4, dt); bsr.vy *= Math.pow(0.4, dt); bsr.life -= dt;
         if (bsr.life <= 0) burstStars.splice(bs, 1);
       }
+      // 点击冬梅枝飘落的红梅花瓣物理
+      for (var pp = plumPetals.length - 1; pp >= 0; pp--) {
+        var pl = plumPetals[pp];
+        var pw = wind.at(pl.x, pl.y, st.time, s.width);
+        pl.vx = lerp(pl.vx, pw[0] * 0.7 + Math.sin(pl.ph) * 18, dt * 1.8);
+        pl.vy = lerp(pl.vy, 36 + blizzardIntensity * 28, dt * 1.5);
+        pl.ph += dt * 3.2; pl.rot += pl.vr * dt;
+        pl.x += pl.vx * dt; pl.y += pl.vy * dt;
+        if (pl.y > s.bottom + 24 || pl.x > s.right + 40 || pl.x < s.left - 40) plumPetals.splice(pp, 1);
+      }
+      // 闲暇静雪时雪人偶尔滚出一颗小雪球推给身边的小雪兔
+      if (!rm && !snowmanSleeping && blizzardIntensity < 0.35) {
+        var bDirM = snowmanX > s.left + s.width * 0.5 ? -1 : 1;
+        var targetBx = snowmanX + bDirM * 48;
+        if (!miniBall) {
+          ballTimer -= dt;
+          if (ballTimer <= 0) {
+            miniBall = { x: snowmanX + bDirM * 16, y: s.bottom - 9, tx: targetBx, vx: bDirM * 46, r: 4.2 };
+            waveTimer = Math.max(waveTimer, 1.1);
+            ballTimer = rand(15, 24);
+          }
+        } else {
+          miniBall.x += miniBall.vx * dt;
+          if ((miniBall.vx > 0 && miniBall.x >= miniBall.tx) || (miniBall.vx < 0 && miniBall.x <= miniBall.tx)) {
+            bunnyHop = 1.0;
+            emoteBubbles.push({ text: '♥', x: targetBx, y: s.bottom - 42, vx: rand(-6, 6), vy: -22, life: 1.6, max: 1.6, sz: 13, col: '#ffb8ce' });
+            miniBall = null;
+          }
+        }
+      } else {
+        miniBall = null;
+      }
 
       updateScarf(dt, st, computeSnowmanPose(st));
     }
@@ -4672,48 +4824,89 @@
       ctx.translate(snowmanX, s.bottom - 2 + hopY);
       ctx.rotate(sway);
       drawSprite(ctx, bodySp, 0, 0, scX, scY, 0, 0.96);
-      // 换装彩蛋：hatStyle 1 = 圣诞暖红帽，hatStyle 2 = 萌系鹿角耳罩（严丝合缝叠加于头顶）
-      if (hatStyle === 1) {
+      // 统一动态渲染 3 款贴合头型的雪人帽子（彻底杜绝旧毛球穿帮或错位）
+      ctx.save();
+      ctx.scale(scX, scY);
+      var pomBob = st.reducedMotion ? 0 : Math.sin(st.time * 4.5 + shakeAmt * 12) * (1.2 + shakeAmt * 2.5);
+      if (hatStyle === 0) {
+        // 0) 贴合圆头微斜的淡蓝针织毛线帽 + 弯曲毛绒帽檐 + 灵动毛球
         ctx.save();
-        ctx.scale(scX, scY);
-        // 暖红圣诞尖帽 + 软垂帽尖 + 蓬松白毛球与白毛绒帽檐
-        var shg = ctx.createLinearGradient(-16, -96, 18, -72);
+        ctx.translate(0, -72);
+        ctx.rotate(-0.07);
+        var hg0 = ctx.createLinearGradient(-16, -20, 16, 4);
+        hg0.addColorStop(0, '#b8d6fa'); hg0.addColorStop(0.55, pal.hatMain); hg0.addColorStop(1, '#6f94ca');
+        ctx.fillStyle = hg0;
+        ctx.beginPath();
+        ctx.moveTo(-17.5, 2);
+        ctx.bezierCurveTo(-18, -16, 18, -16, 17.5, 2);
+        ctx.quadraticCurveTo(0, -2.5, -17.5, 2);
+        ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.40)'; ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        ctx.moveTo(-9, 0); ctx.quadraticCurveTo(-7, -9, -3, -13);
+        ctx.moveTo(0, -1); ctx.lineTo(0, -13.5);
+        ctx.moveTo(9, 0); ctx.quadraticCurveTo(7, -9, 3, -13);
+        ctx.stroke();
+        ctx.strokeStyle = pal.snowmanInk; ctx.lineWidth = 0.8;
+        ctx.beginPath(); ctx.moveTo(-17.5, 2); ctx.bezierCurveTo(-18, -16, 18, -16, 17.5, 2); ctx.stroke();
+        // 贴合额头弧度的蓬松弯帽檐
+        ctx.fillStyle = pal.hatTrim;
+        ctx.beginPath();
+        ctx.moveTo(-19.5, 1.5);
+        ctx.quadraticCurveTo(0, -4.5, 19.5, 1.5);
+        ctx.quadraticCurveTo(20.5, 6.2, 16.5, 6.4);
+        ctx.quadraticCurveTo(0, 1.8, -16.5, 6.4);
+        ctx.quadraticCurveTo(-20.5, 6.2, -19.5, 1.5);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+        // 蓬松微晃毛球
+        ctx.fillStyle = pal.hatTrim;
+        ctx.beginPath(); ctx.arc(pomBob * 0.4, -15.5 + pomBob * 0.2, 5.2, 0, TAU); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,0.88)';
+        ctx.beginPath(); ctx.arc(-1.5 + pomBob * 0.4, -17.0 + pomBob * 0.2, 1.8, 0, TAU); ctx.fill();
+        if (huddleAmt > 0.12) {
+          ctx.globalAlpha *= clamp(huddleAmt * 0.92, 0, 0.90);
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath(); ctx.arc(pomBob * 0.4, -16.5, 4.4, Math.PI * 1.08, Math.PI * 1.92); ctx.closePath(); ctx.fill();
+          ctx.beginPath(); ctx.ellipse(-8.5, -10.2, 5.4, 2.0, -0.35, 0, TAU); ctx.ellipse(8.5, -10.2, 5.4, 2.0, 0.35, 0, TAU); ctx.fill();
+        }
+        ctx.restore();
+      } else if (hatStyle === 1) {
+        // 1) 圣诞暖红软垂尖帽（自然贴合头顶弧度 + 垂坠白毛球）
+        ctx.save();
+        ctx.translate(0, -72);
+        var shg = ctx.createLinearGradient(-16, -24, 18, 4);
         shg.addColorStop(0, '#f46b7c'); shg.addColorStop(1, '#d64558');
         ctx.fillStyle = shg;
         ctx.beginPath();
-        ctx.moveTo(-18.5, -73);
-        ctx.bezierCurveTo(-15, -92, 6, -98, 22, -84);
-        ctx.bezierCurveTo(14, -82, 12, -77, 18.5, -73);
-        ctx.closePath();
-        ctx.fill();
+        ctx.moveTo(-18, 2);
+        ctx.bezierCurveTo(-15, -19, 8, -24, 22, -10 + pomBob * 0.6);
+        ctx.bezierCurveTo(14, -8, 12, -3, 18, 2);
+        ctx.quadraticCurveTo(0, -2.5, -18, 2);
+        ctx.closePath(); ctx.fill();
         ctx.strokeStyle = 'rgba(130,36,52,0.45)'; ctx.lineWidth = 0.85; ctx.stroke();
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath(); ctx.ellipse(0, -73.2, 20.5, 4.4, 0, 0, TAU); ctx.fill();
-        ctx.strokeStyle = 'rgba(120,145,180,0.35)'; ctx.stroke();
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath(); ctx.arc(22.5, -83.5, 4.6, 0, TAU); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#ffffff'; ctx.strokeStyle = 'rgba(120,145,180,0.35)';
+        ctx.beginPath();
+        ctx.moveTo(-19.5, 1.5); ctx.quadraticCurveTo(0, -4.5, 19.5, 1.5);
+        ctx.quadraticCurveTo(20, 6.2, 16, 6.4); ctx.quadraticCurveTo(0, 1.8, -16, 6.4);
+        ctx.quadraticCurveTo(-20, 6.2, -19.5, 1.5); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.arc(22.5, -9.5 + pomBob * 0.6, 4.8, 0, TAU); ctx.fill(); ctx.stroke();
         ctx.restore();
-      } else if (hatStyle === 2) {
-        ctx.save();
-        ctx.scale(scX, scY);
-        // 用柔和雪色微盖原毛线帽，再画萌系棕色小鹿角 + 奶油白毛绒耳罩
-        ctx.fillStyle = pal.snowMid || '#f4f9ff';
-        ctx.beginPath(); ctx.ellipse(0, -76, 17.5, 11, 0, Math.PI, TAU); ctx.fill();
+      } else {
+        // 2) 萌系小鹿角 + 奶油白暖绒耳罩（完全露着圆润白雪小脑袋，清爽不穿帮）
         ctx.strokeStyle = '#9a6e4c'; ctx.lineWidth = 2.6; ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(-10, -78); ctx.quadraticCurveTo(-18, -90, -22, -97);
-        ctx.moveTo(-16, -88); ctx.lineTo(-10, -93);
-        ctx.moveTo(10, -78); ctx.quadraticCurveTo(18, -90, 22, -97);
-        ctx.moveTo(16, -88); ctx.lineTo(10, -93);
+        ctx.moveTo(-9, -75); ctx.quadraticCurveTo(-17, -87, -21, -94);
+        ctx.moveTo(-15, -85); ctx.lineTo(-9, -90);
+        ctx.moveTo(9, -75); ctx.quadraticCurveTo(17, -87, 21, -94);
+        ctx.moveTo(15, -85); ctx.lineTo(9, -90);
         ctx.stroke();
-        // 暖绒耳罩头梁与双侧毛绒圆罩
         ctx.strokeStyle = pal.scarfA; ctx.lineWidth = 2.4;
-        ctx.beginPath(); ctx.arc(0, -64, 19.2, Math.PI * 1.12, Math.PI * 1.88); ctx.stroke();
+        ctx.beginPath(); ctx.arc(0, -63, 19.0, Math.PI * 1.12, Math.PI * 1.88); ctx.stroke();
         ctx.fillStyle = '#fff6f0'; ctx.strokeStyle = pal.scarfB; ctx.lineWidth = 1.0;
         ctx.beginPath(); ctx.ellipse(-18.5, -62, 4.6, 6.2, -0.1, 0, TAU); ctx.fill(); ctx.stroke();
         ctx.beginPath(); ctx.ellipse(18.5, -62, 4.6, 6.2, 0.1, 0, TAU); ctx.fill(); ctx.stroke();
-        ctx.restore();
       }
+      ctx.restore();
       // 发消息陪伴打气：小红手套俏皮挥动叠层
       if (waveTimer > 0.05 && !snowmanSleeping && !st.reducedMotion) {
         ctx.save();
@@ -4725,24 +4918,6 @@
         ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-14, -12); ctx.stroke();
         ctx.fillStyle = pal.scarfA;
         ctx.beginPath(); ctx.ellipse(-15.5, -13.5, 4.4, 3.5, -0.5, 0, TAU); ctx.fill();
-        ctx.restore();
-      }
-      // 暴风雪时毛线帽顶与绒球上自然积起的一层轻柔薄雪（严丝合缝贴合帽冠，绝不遮挡五官）
-      if (huddleAmt > 0.12) {
-        ctx.save();
-        ctx.scale(scX, scY);
-        ctx.globalAlpha *= clamp(huddleAmt * 0.95, 0, 0.92);
-        ctx.fillStyle = isDark ? '#e8f4ff' : '#ffffff';
-        // 贴合帽顶毛球上方 (0, -91.5) 的软雪顶
-        ctx.beginPath();
-        ctx.arc(0, -92.5, 4.6, Math.PI * 1.05, Math.PI * 1.95);
-        ctx.closePath();
-        ctx.fill();
-        // 贴合毛线帽左右肩线的小片落雪
-        ctx.beginPath();
-        ctx.ellipse(-9.5, -83.5, 5.2, 2.0, -0.45, 0, TAU);
-        ctx.ellipse(9.5, -83.5, 5.2, 2.0, 0.45, 0, TAU);
-        ctx.fill();
         ctx.restore();
       }
       // 精确对齐精灵双眼坐标 (±6.8, -62.56)：睡眠 ︶ ︶ / 开心 ^ ^ / 暴雪 > < / 眨眼 — —
@@ -4804,59 +4979,82 @@
         ctx.restore();
       }
       drawRopeScarf(ctx, pal, pose);
-      // 雪人身边立体雪雕红豆眼小雪兔（3D 柔光球体 + 摇摆粉耳 + 眨眼 + 弹性蹦跳 + 底部雪影）
-      var bunnyDir = snowmanX > s.left + s.width * 0.5 ? -1 : 1;
-      var bunnyX = snowmanX + bunnyDir * (46 - huddleAmt * 8);
-      var bHopArc = Math.sin(bunnyHop * Math.PI);
-      var bunnyY = s.bottom - 12 - bHopArc * 16;
-      var bSqX = 1 - bHopArc * 0.12 + huddleAmt * 0.06;
-      var bSqY = 1 + bHopArc * 0.16 - huddleAmt * 0.08;
-      var bBreath = st.reducedMotion ? 0 : Math.sin(st.time * 2.8 + 1.1) * 0.025;
-      var earWig = st.reducedMotion ? 0 : Math.sin(st.time * 3.2) * 0.10;
-      ctx.save();
-      // 柔和地面雪影
-      ctx.fillStyle = isDark ? 'rgba(10,18,36,0.28)' : 'rgba(130,156,192,0.24)';
-      ctx.beginPath(); ctx.ellipse(bunnyX, s.bottom - 3, 14 * (1 - bHopArc * 0.25), 3.4, 0, 0, TAU); ctx.fill();
-      ctx.translate(bunnyX, bunnyY);
-      ctx.scale(bunnyDir * bSqX, bSqY + bBreath);
-      // 1) 蓬松棉球小尾巴
-      ctx.fillStyle = '#ffffff'; ctx.strokeStyle = pal.snowmanInk; ctx.lineWidth = 0.75;
-      ctx.beginPath(); ctx.arc(-13.5, 1.5, 4.0, 0, TAU); ctx.fill(); ctx.stroke();
-      // 2) 立体水彩雪球圆胖身子
-      var bBodyG = ctx.createRadialGradient(2, -4, 1.5, 0, 1, 15);
-      bBodyG.addColorStop(0, '#ffffff');
-      bBodyG.addColorStop(0.62, pal.snowMid || '#eef5ff');
-      bBodyG.addColorStop(1, isDark ? '#aec4e2' : '#cfe0f5');
-      ctx.fillStyle = bBodyG;
-      ctx.beginPath(); ctx.ellipse(-1, 1.5, 13.0, 9.6, 0, 0, TAU); ctx.fill(); ctx.stroke();
-      // 3) 可微动双耳（后耳 + 前耳，含柔和樱粉内耳与暴风雪贴耳）
-      var earBaseTilt = -0.28 - huddleAmt * 0.45;
-      for (var be = 0; be < 2; be++) {
+      // 雪人滚向小雪兔的迷你小雪球
+      if (miniBall) {
         ctx.save();
-        ctx.translate(be === 0 ? 1.5 : 5.2, -9.2);
-        ctx.rotate(earBaseTilt + (be === 0 ? -0.18 + earWig : 0.16 - earWig * 0.8));
-        ctx.fillStyle = bBodyG; ctx.strokeStyle = pal.snowmanInk; ctx.lineWidth = 0.75;
-        ctx.beginPath(); ctx.ellipse(0, -5.5, 3.0, 7.2, 0, 0, TAU); ctx.fill(); ctx.stroke();
-        ctx.fillStyle = 'rgba(248,186,204,0.78)';
-        ctx.beginPath(); ctx.ellipse(0.3, -5.2, 1.45, 4.8, 0, 0, TAU); ctx.fill();
+        var mbG = ctx.createRadialGradient(miniBall.x - 1.2, miniBall.y - 1.5, 0.6, miniBall.x, miniBall.y, miniBall.r);
+        mbG.addColorStop(0, '#ffffff'); mbG.addColorStop(1, '#c8dff8');
+        ctx.fillStyle = mbG; ctx.strokeStyle = pal.snowmanInk; ctx.lineWidth = 0.7;
+        ctx.beginPath(); ctx.arc(miniBall.x, miniBall.y, miniBall.r, 0, TAU); ctx.fill(); ctx.stroke();
         ctx.restore();
       }
-      // 4) 圆润小兔脑袋（立体雪球高光）
-      var bHeadG = ctx.createRadialGradient(5, -6, 1, 6, -3, 10);
-      bHeadG.addColorStop(0, '#ffffff'); bHeadG.addColorStop(0.68, pal.snowMid || '#eef5ff'); bHeadG.addColorStop(1, isDark ? '#b4cae6' : '#d2e2f6');
-      ctx.fillStyle = bHeadG;
-      ctx.beginPath(); ctx.arc(6.2, -3.2, 8.2, 0, TAU); ctx.fill(); ctx.stroke();
-      // 5) 晶亮小红豆眼（带星点高光 + 暴风雪眯眼）+ 粉嫩微动小鼻子 + 腮红
+      // 重绘软萌正侧面 Q 版雪团兔（圆润梨形绒球身 + 粉嫩大垂软耳 + 薄荷绿小领结 + 樱桃亮眼 + 弹性蹦跳）
+      var bunnyDir = snowmanX > s.left + s.width * 0.5 ? -1 : 1;
+      var bunnyX = snowmanX + bunnyDir * (48 - huddleAmt * 8);
+      var bHopArc = Math.sin(bunnyHop * Math.PI);
+      var bunnyY = s.bottom - 15 - bHopArc * 16;
+      var bSqX = 1 - bHopArc * 0.10 + huddleAmt * 0.05;
+      var bSqY = 1 + bHopArc * 0.14 - huddleAmt * 0.06;
+      var bBreath = st.reducedMotion ? 0 : Math.sin(st.time * 2.6 + 1.1) * 0.025;
+      var earWig = st.reducedMotion ? 0 : Math.sin(st.time * 2.8) * 0.09;
+      ctx.save();
+      ctx.fillStyle = isDark ? 'rgba(10,18,36,0.28)' : 'rgba(130,156,192,0.22)';
+      ctx.beginPath(); ctx.ellipse(bunnyX, s.bottom - 3, 13.5 * (1 - bHopArc * 0.25), 3.4, 0, 0, TAU); ctx.fill();
+      ctx.translate(bunnyX, bunnyY);
+      ctx.scale(bSqX, bSqY + bBreath);
+      // 1) 圆滚滚蓬松大兔耳（自然微斜向两侧，带柔粉内耳）
+      var bGrad = ctx.createRadialGradient(-3, -6, 2, 0, 0, 16);
+      bGrad.addColorStop(0, '#ffffff');
+      bGrad.addColorStop(0.68, pal.snowMid || '#f2f7ff');
+      bGrad.addColorStop(1, isDark ? '#aec6e6' : '#cfe0f6');
+      for (var es = -1; es <= 1; es += 2) {
+        ctx.save();
+        ctx.translate(es * 5.2, -10.5);
+        ctx.rotate(es * (0.22 + huddleAmt * 0.32) + (es < 0 ? earWig : -earWig * 0.8));
+        ctx.fillStyle = bGrad; ctx.strokeStyle = pal.snowmanInk; ctx.lineWidth = 0.8;
+        ctx.beginPath(); ctx.ellipse(0, -6.5, 3.6, 8.2, 0, 0, TAU); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = 'rgba(255,186,208,0.82)';
+        ctx.beginPath(); ctx.ellipse(0, -6.2, 1.85, 5.4, 0, 0, TAU); ctx.fill();
+        ctx.restore();
+      }
+      // 2) 圆润 Q 版梨形雪团身体（一体化软萌玩偶感）
+      ctx.fillStyle = bGrad; ctx.strokeStyle = pal.snowmanInk; ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      ctx.moveTo(0, -12.5);
+      ctx.bezierCurveTo(9.5, -12.5, 11.5, -4, 12.2, 3.5);
+      ctx.bezierCurveTo(13, 11, 7, 13, 0, 13);
+      ctx.bezierCurveTo(-7, 13, -13, 11, -12.2, 3.5);
+      ctx.bezierCurveTo(-11.5, -4, -9.5, -12.5, 0, -12.5);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+      // 3) 淡薄荷绿迷你蝴蝶结小领结（与雪人红围巾成对呼应）
+      ctx.fillStyle = '#8ad8c4'; ctx.strokeStyle = 'rgba(72,148,130,0.45)'; ctx.lineWidth = 0.65;
+      ctx.beginPath();
+      ctx.moveTo(0, 2.5); ctx.lineTo(-5.2, 0.2); ctx.lineTo(-4.8, 4.8); ctx.closePath();
+      ctx.moveTo(0, 2.5); ctx.lineTo(5.2, 0.2); ctx.lineTo(4.8, 4.8); ctx.closePath();
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#c8f5e8'; ctx.beginPath(); ctx.arc(0, 2.5, 1.6, 0, TAU); ctx.fill();
+      // 4) 樱桃红亮晶晶圆眼睛 + 粉嫩小兔鼻嘴 ω + 软粉腮红 + 两只小团爪
       if (huddleAmt > 0.48) {
         ctx.strokeStyle = '#c84862'; ctx.lineWidth = 1.4; ctx.lineCap = 'round';
-        ctx.beginPath(); ctx.moveTo(8.5, -5.2); ctx.lineTo(11.2, -3.8); ctx.lineTo(8.5, -2.4); ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-6.2, -5.8); ctx.lineTo(-3.4, -4.4); ctx.lineTo(-6.2, -3.0);
+        ctx.moveTo(6.2, -5.8); ctx.lineTo(3.4, -4.4); ctx.lineTo(6.2, -3.0);
+        ctx.stroke();
       } else {
-        ctx.fillStyle = '#d64560'; ctx.beginPath(); ctx.arc(9.8, -4.4, 1.85, 0, TAU); ctx.fill();
-        ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(10.3, -5.0, 0.65, 0, TAU); ctx.fill();
+        ctx.fillStyle = '#d64866';
+        ctx.beginPath(); ctx.arc(-4.6, -4.8, 1.9, 0, TAU); ctx.arc(4.6, -4.8, 1.9, 0, TAU); ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath(); ctx.arc(-5.2, -5.5, 0.72, 0, TAU); ctx.arc(4.0, -5.5, 0.72, 0, TAU); ctx.fill();
       }
-      var noseTw = st.reducedMotion ? 0 : Math.sin(st.time * 7.5) * 0.35;
-      ctx.fillStyle = '#f28fa4'; ctx.beginPath(); ctx.arc(13.8, -2.0 + noseTw, 1.2, 0, TAU); ctx.fill();
-      ctx.fillStyle = 'rgba(255,168,192,0.56)'; ctx.beginPath(); ctx.ellipse(7.5, -0.6, 2.5, 1.4, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#f28ea4'; ctx.beginPath(); ctx.arc(0, -2.5, 1.25, 0, TAU); ctx.fill();
+      ctx.strokeStyle = '#9a6878'; ctx.lineWidth = 0.85; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(-2.2, -0.6); ctx.quadraticCurveTo(-1.1, 0.8, 0, -0.8); ctx.quadraticCurveTo(1.1, 0.8, 2.2, -0.6); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,168,192,0.58)';
+      ctx.beginPath(); ctx.ellipse(-7.4, -2.0, 2.2, 1.2, 0, 0, TAU); ctx.ellipse(7.4, -2.0, 2.2, 1.2, 0, 0, TAU); ctx.fill();
+      // 小团爪
+      ctx.fillStyle = '#ffffff'; ctx.strokeStyle = pal.snowmanInk; ctx.lineWidth = 0.7;
+      ctx.beginPath(); ctx.ellipse(-5.5, 8.8, 2.8, 2.0, -0.2, 0, TAU); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(5.5, 8.8, 2.8, 2.0, 0.2, 0, TAU); ctx.fill(); ctx.stroke();
       ctx.restore();
     }
 
@@ -4897,6 +5095,14 @@
         drawSprite(ctx, sp, c.x, c.y, sc, sc, c.rot, c.alpha * (far ? 0.56 : near ? 0.78 : 0.94));
       }
 
+      // 点击冬梅枝飘落的红梅花朵
+      if (plumPetals.length) {
+        var plumSpF = st.bank.get('winterPlum');
+        for (var pp2 = 0; pp2 < plumPetals.length; pp2++) {
+          var pl2 = plumPetals[pp2];
+          drawSprite(ctx, plumSpF, pl2.x, pl2.y, pl2.sz, pl2.sz * (0.72 + 0.28 * Math.abs(Math.cos(pl2.ph))), pl2.rot, 0.92);
+        }
+      }
       // 雪人抖落的雪粉与长按钻石星芒冰晶
       if (shakePuffs.length) {
         ctx.save(); var bA2 = ctx.globalAlpha;
@@ -5028,6 +5234,19 @@
         if (typeof lastState.onChime === 'function') lastState.onChime();
         return true;
       }
+      // 1.5) 点击左上/右上踏雪红梅枝：摇落一串红梅花朵与蓬松雪粉
+      if ((x < s.left + 260 && y < s.top + 220) || (x > s.right - 260 && y < s.top + 220)) {
+        wind.triggerSurge(0.62, s.width);
+        for (var pm = 0; pm < 9 && plumPetals.length < 36; pm++) {
+          plumPetals.push({ x: x + rand(-46, 46), y: y + rand(-18, 32), vx: rand(-22, 42), vy: rand(12, 34), rot: rand(0, TAU), vr: rand(-2.2, 2.2), ph: rand(0, TAU), sz: rand(0.46, 0.72) });
+        }
+        for (var spB = 0; spB < 10 && shakePuffs.length < 72; spB++) {
+          shakePuffs.push({ x: x + rand(-36, 36), y: y + rand(-16, 24), vx: rand(-38, 48), vy: rand(-18, 28), r: rand(1.5, 3.0), life: rand(0.55, 0.95), maxLife: 0.95 });
+        }
+        if (typeof lastState.onSnowStep === 'function') lastState.onSnowStep();
+        if (typeof lastState.onChime === 'function') lastState.onChime();
+        return true;
+      }
       // 2) 暴风雪时点击高空空白处：唤起一阵局部风雪旋涡
       if ((blizzardIntensity > 0.35 || weather.getPhase() === 'blizzard') && y < s.top + s.height * 0.48) {
         wind.triggerSurge(0.95, s.width);
@@ -5102,6 +5321,7 @@
           snowmanHatStyle: hatStyle,
           snowmanWaving: waveTimer > 0,
           bunnyHop: bunnyHop,
+          plumPetals: plumPetals.length,
           burstStars: burstStars.length,
           snowmanClickStreak: clickStreak,
           emoteBubbles: emoteBubbles.length,

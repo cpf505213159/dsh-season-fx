@@ -1074,7 +1074,8 @@ test('v10: Four-season micro-creatures (titmouse/koi/cat/snow-bunny), calendar e
   for (let i = 0; i < 60; i++) env.stepFrame(50)
   assert.ok(SFX.instance.scene.getDebugState().lotusBloom < 0.35, 'summer lotus must gently close into a bud at night')
   SFX.setTimeOfDay('day')
-  assert.equal(SFX.triggerClick(su.koiX, su.koiY), true, 'clicking corner koi must boost swim')
+  const suNow = SFX.instance.scene.getDebugState()
+  assert.equal(SFX.triggerClick(suNow.koiX, suNow.koiY), true, 'clicking corner koi must boost swim')
   assert.ok(SFX.instance.scene.getDebugState().koiBoost > 0.5)
   assert.equal(SFX.triggerHoldBurst(640, 320), true)
   assert.ok(SFX.instance.scene.getDebugState().mistHalos >= 1)
@@ -1093,6 +1094,60 @@ test('v10: Four-season micro-creatures (titmouse/koi/cat/snow-bunny), calendar e
   assert.ok(SFX.instance.scene.getDebugState().bunnyHop > 0.5)
   assert.equal(SFX.triggerHoldBurst(640, 320), true)
   assert.ok(SFX.instance.scene.getDebugState().burstStars >= 10)
+
+  SFX.unmount()
+})
+
+test('v12: Top-corner tree leaf/blossom drops (all 4 seasons), season transition sweep, idle cat nap, and snowman hat & chibi snow-bunny', () => {
+  const env = createMockEnv({ width: 1440, height: 900, dpr: 2 })
+  installMockAudioContext(env.window)
+  const { document } = env
+
+  const comp = document.createElement('div')
+  comp.setAttribute('class', 'composer')
+  comp._rect = { left: 270, top: 752, right: 1170, bottom: 874, width: 900, height: 122 }
+  comp._computedStyle.borderRadius = '18px'
+  document.body.appendChild(comp)
+
+  env.runFile(join(LIB_DIR, 'art.js'))
+  env.runFile(join(LIB_DIR, 'dom.js'))
+  env.runFile(join(LIB_DIR, 'scenes.js'))
+  env.runFile(join(LIB_DIR, 'season-fx.js'))
+
+  const SFX = env.window.SeasonFX
+  SFX.mount({ season: 'summer', theme: 'light', timeOfDay: 'day', controls: false, persist: false })
+
+  // 1) Summer top-left & top-right boughs drop fluttering summer leaves on click
+  assert.equal(SFX.triggerClick(80, 65), true, 'clicking summer top-left bough must register hit')
+  assert.ok(SFX.instance.scene.getDebugState().summerLeaves >= 8, 'clicking summer bough must drop fluttering green leaves')
+  for (let i = 0; i < 10; i++) env.stepFrame(16.67)
+
+  // 2) Season switch triggers poetic transition sweep
+  SFX.setSeason('winter')
+  assert.ok(SFX.instance._transition && SFX.instance._transition.season === 'winter', 'setSeason must trigger seasonal transition sweep')
+  for (let i = 0; i < 25; i++) env.stepFrame(40)
+  assert.equal(SFX.instance._transition, null, 'seasonal transition sweep must finish cleanly')
+
+  // 3) Winter top-left snowy plum bough drops drifting plum blossoms on click
+  assert.equal(SFX.triggerClick(80, 65), true, 'clicking winter top-left snowy plum bough must register hit')
+  assert.ok(SFX.instance.scene.getDebugState().plumPetals >= 8, 'clicking winter plum bough must drop red plum blossoms')
+
+  // 4) Winter snowman dynamic hats (0/1/2) & chibi snow-bunny render cleanly in day & night
+  const wi = SFX.instance.scene.getDebugState()
+  for (let style = 0; style < 3; style++) {
+    SFX.instance._render()
+    SFX.triggerClick(wi.snowmanX, 900 - 86)
+  }
+  SFX.setTimeOfDay('night')
+  for (let i = 0; i < 10; i++) env.stepFrame(50)
+
+  // 5) Autumn ginger cat falls asleep after >20s idle and wakes on typing
+  SFX.setSeason('autumn')
+  SFX.setTimeOfDay('day')
+  SFX.instance.state.idleSeconds = 25
+  for (let i = 0; i < 5; i++) env.stepFrame(50)
+  SFX.triggerTyping(0.5)
+  assert.ok(SFX.instance.state.idleSeconds < 1, 'typing must reset idle timer and wake resting creatures')
 
   SFX.unmount()
 })

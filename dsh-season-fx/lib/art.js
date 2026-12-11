@@ -755,22 +755,7 @@
     ctx.strokeStyle = '#526888'; ctx.lineWidth = 1.05; ctx.lineCap = 'round';
     ctx.stroke(makePath('M 44.4 62.2 Q 46.2 64.4 48 62.6 Q 49.8 64.4 51.6 62.2'));
 
-    // 淡雅针织毛线帽（细柔竖纹 + 蓬松毛绒帽檐 + 顶端绒球）
-    var hat = makePath('M 30.5 44 C 32.5 26.5, 63.5 26.5, 65.5 44 Z');
-    var hg = ctx.createLinearGradient(32, 27, 64, 44);
-    hg.addColorStop(0, '#b2d0f6'); hg.addColorStop(0.55, p.hatMain); hg.addColorStop(1, '#7a9ed2');
-    ctx.fillStyle = hg; ctx.fill(hat);
-    ctx.strokeStyle = 'rgba(255,255,255,0.38)'; ctx.lineWidth = 0.8;
-    ctx.stroke(makePath('M 39 42 Q 41 34, 44 29.5 M 48 42 L 48 28.5 M 57 42 Q 55 34, 52 29.5'));
-    ctx.strokeStyle = p.snowmanInk; ctx.lineWidth = 0.8; ctx.stroke(hat);
-
-    var brim = makePath('M 28.5 43.2 C 28.5 39.2, 67.5 39.2, 67.5 43.2 C 67.5 47.4, 28.5 47.4, 28.5 43.2 Z');
-    ctx.fillStyle = p.hatTrim; ctx.fill(brim); ctx.stroke(brim);
-    // 蓬松顶端毛球 + 柔白高光
-    ctx.fillStyle = p.hatTrim; ctx.beginPath(); ctx.arc(48, 25.0, 5.4, 0, TAU); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.beginPath(); ctx.arc(46.4, 23.4, 1.8, 0, TAU); ctx.fill();
-
-    // 脖颈围巾环（尾端由 scenes.js Verlet 绳索物理实时飘动）
+    // 脖颈围巾环（帽子与换装配饰由 scenes.js 统一动态渲染，彻底杜绝叠帽错位；尾端由 Verlet 绳索物理实时飘动）
     var neck = makePath('M 32.5 68.2 C 40 72.5, 56 72.5, 63.5 68.2 C 65.5 73.2, 56 77.5, 48 77.5 C 40 77.5, 30.5 73.2, 32.5 68.2 Z');
     var ng = ctx.createLinearGradient(33, 68, 63, 76);
     ng.addColorStop(0, p.scarfA); ng.addColorStop(1, p.scarfB);

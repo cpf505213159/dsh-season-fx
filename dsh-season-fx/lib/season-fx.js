@@ -81,6 +81,8 @@
       dayNight: null,
       reducedMotion: queryReducedMotion(),
       mouse: { x: -9999, y: -9999, vx: 0, vy: 0, active: false },
+      activity: 0,
+      idleSeconds: 0,
       time: 0
     };
     this.dayNight = null;
@@ -112,6 +114,7 @@
     this._uiRectMs = 0;
     this._hoverMs = 0;
     this._holdDown = null;
+    this._transition = null;
   }
 
   function isInteractiveUiElement(el) {
@@ -371,6 +374,8 @@
       this._typeStep = (this._typeStep + 1) % 24;
       xNorm = 0.1 + (this._typeStep / 24) * 0.8;
     }
+    this.state.activity = Math.min(1, (this.state.activity || 0) + 0.22);
+    this.state.idleSeconds = 0;
     this.triggerTyping(xNorm);
   };
 
@@ -411,6 +416,7 @@
 
   Engine.prototype._handleClick = function (ev) {
     this._uiRectMs = 0;
+    this.state.idleSeconds = 0;
     if (!this.enabled || this.state.reducedMotion || !this.scene || !ev) return;
     var el = resolveEventTarget(ev);
     if (isInteractiveUiElement(el)) return;
@@ -483,6 +489,12 @@
       this._rmAcc = 0;
     }
     this.state.time += dt;
+    this.state.idleSeconds = (this.state.idleSeconds || 0) + dt;
+    this.state.activity = Math.max(0, (this.state.activity || 0) - dt * 0.16);
+    if (this._transition) {
+      this._transition.t += dt;
+      if (this._transition.t >= this._transition.max) this._transition = null;
+    }
     if (this.dayNight) {
       this.state.dayNight = this.dayNight.update(dt, this.state.reducedMotion);
     }
@@ -555,9 +567,10 @@
       ctx.restore();
     }
 
-    // 灵动层：光标柔光 + 点击星屑（在场景之上）
+    // 灵动层：光标柔光 + 点击星屑 + 四季诗意转场幕（在场景之上）
     this._drawAura(ctx);
     this._drawBursts(ctx);
+    this._drawSeasonTransition(ctx);
     // 仅对浮起菜单/下拉弹层/对话框做圆角挖空，绝不影响输入框本身的积雪与花瓣效果
     this._maskUi(ctx);
 
@@ -710,6 +723,53 @@
     ctx.restore();
   };
 
+  Engine.prototype._drawSeasonTransition = function (ctx) {
+    var tr = this._transition;
+    if (!tr || this.state.reducedMotion) return;
+    var s = this.state.layout && this.state.layout.stage;
+    if (!s) return;
+    var p = Math.min(1, Math.max(0, tr.t / tr.max));
+    var envA = Math.sin(p * Math.PI);
+    if (envA <= 0.01) return;
+    var sweepX = s.left - 120 + (s.width + 240) * p;
+    var cols = {
+      spring: '255,196,222',
+      summer: '156,228,248',
+      autumn: '252,190,124',
+      winter: '204,230,255'
+    };
+    var col = cols[tr.season] || cols.winter;
+    ctx.save();
+    // 柔和光幕扫过屏幕
+    var bandW = Math.min(260, s.width * 0.28);
+    var g = ctx.createLinearGradient(sweepX - bandW, 0, sweepX + bandW, 0);
+    g.addColorStop(0, 'rgba(' + col + ',0)');
+    g.addColorStop(0.5, 'rgba(' + col + ',' + (0.16 * envA) + ')');
+    g.addColorStop(1, 'rgba(' + col + ',0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(s.left, s.top, s.width, s.height);
+    // 随光幕掠过的季节象征微粒
+    var pts = tr.pts;
+    ctx.globalAlpha = envA * 0.85;
+    for (var i = 0; i < pts.length; i++) {
+      var pt = pts[i];
+      var px = sweepX + pt.ox * bandW * 0.85;
+      var py = s.top + pt.yf * s.height + Math.sin(p * 6 + pt.ph) * 18;
+      if (px < s.left - 20 || px > s.right + 20) continue;
+      ctx.fillStyle = 'rgba(' + col + ',0.85)';
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(p * 5 + pt.ph);
+      if (tr.season === 'winter') {
+        ctx.beginPath(); ctx.arc(0, 0, pt.r, 0, Math.PI * 2); ctx.fill();
+      } else {
+        ctx.beginPath(); ctx.ellipse(0, 0, pt.r * 1.6, pt.r * 0.85, 0, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+  };
+
   Engine.prototype._drawBursts = function (ctx) {
     if (!this._bursts.length) return;
     ctx.save();
@@ -734,6 +794,7 @@
     ctx.restore();
   };
 
+
   Engine.prototype._maskUi = function (ctx) {
     var list = this._collectUiRects();
     if (!list.length) return;
@@ -750,6 +811,7 @@
     }
     ctx.restore();
   };
+
 
   Engine.prototype._spawnSendBurst = function () {
     var comp = this.state.layout && this.state.layout.composer;
@@ -837,6 +899,7 @@
     ctx.restore();
   };
 
+
   Engine.prototype.setSeason = function (s) {
     var next = (s === 'auto' || isValidSeason(s)) ? s : 'auto';
     var prevResolved = this.resolvedSeason();
@@ -849,6 +912,13 @@
       this.scene = NS.scenes.createScene(nextResolved);
       this.scene.init(this.state);
       this.fade = this.prevScene ? 0 : 1;
+      if (this.prevScene && !this.state.reducedMotion) {
+        var pts = [];
+        for (var ti = 0; ti < 18; ti++) {
+          pts.push({ ox: (Math.random() - 0.5) * 1.6, yf: 0.08 + Math.random() * 0.84, r: 2.4 + Math.random() * 2.8, ph: Math.random() * 6.28 });
+        }
+        this._transition = { season: nextResolved, t: 0, max: 0.85, pts: pts };
+      }
       if (!this.raf && this.enabled) this._render();
     }
   };
@@ -888,6 +958,8 @@
   };
 
   Engine.prototype.triggerTyping = function (xNorm) {
+    this.state.idleSeconds = 0;
+    this.state.activity = Math.min(1, (this.state.activity || 0) + 0.22);
     if (this.enabled && this.scene && typeof this.scene.onTyping === 'function') {
       var v = (typeof xNorm === 'number' && isFinite(xNorm)) ? xNorm : 0.5;
       this.scene.onTyping(v);
@@ -895,6 +967,8 @@
   };
 
   Engine.prototype.triggerSend = function () {
+    this.state.idleSeconds = 0;
+    this.state.activity = Math.min(1, (this.state.activity || 0) + 0.45);
     if (this.enabled && this.scene && typeof this.scene.onSend === 'function') {
       this.scene.onSend();
       this._spawnSendBurst();
@@ -902,6 +976,7 @@
   };
 
   Engine.prototype.triggerClick = function (x, y) {
+    this.state.idleSeconds = 0;
     if (this.enabled && this.scene && typeof this.scene.onClick === 'function' && isFinite(x) && isFinite(y)) {
       return !!this.scene.onClick(x, y);
     }
