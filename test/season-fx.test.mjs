@@ -808,7 +808,7 @@ test('v7: Real-clock DayNight default, night-preview toggle, sleeping snowman zZ
   env.runFile(join(LIB_DIR, 'season-fx.js'))
 
   const SFX = env.window.SeasonFX
-  SFX.mount({ season: 'winter', theme: 'dark', controls: true, persist: false, decor: true })
+  SFX.mount({ season: 'winter', theme: 'dark', controls: true, persist: false, trees: true })
 
   // 1) Default day-night mode follows local real clock
   assert.equal(SFX.getState().dayNight.mode, 'realtime', 'default DayNight must follow local real time')
@@ -878,7 +878,7 @@ test('v8: Extended weather durations, storm darkening & cloud lightning click, f
   assert.ok(WEATHER_TABLES.winter.states.blizzard.dur[0] >= 40, 'winter blizzard must last >= 40s')
 
   const SFX = env.window.SeasonFX
-  SFX.mount({ season: 'summer', theme: 'light', timeOfDay: 'day', controls: false, persist: false, decor: true })
+  SFX.mount({ season: 'summer', theme: 'light', timeOfDay: 'day', controls: false, persist: false, trees: true })
 
   // 2) Summer dragonfly click makes it dart away
   const dfBefore = SFX.instance.scene.getDebugState()
@@ -992,7 +992,7 @@ test('v9: Intensity toggle (subtle/normal), spring glass wind chime, summer weep
   env.runFile(join(LIB_DIR, 'season-fx.js'))
 
   const SFX = env.window.SeasonFX
-  SFX.mount({ season: 'winter', theme: 'light', timeOfDay: 'day', controls: true, persist: false, decor: true })
+  SFX.mount({ season: 'winter', theme: 'light', timeOfDay: 'day', controls: true, persist: false, trees: true })
 
   // 1) ControlPill intensity toggle (normal <-> subtle)
   assert.equal(SFX.getState().intensity, 'normal')
@@ -1066,7 +1066,7 @@ test('v10: Four-season micro-creatures (titmouse/koi/cat/snow-bunny), calendar e
   audio.destroy()
 
   const SFX = env.window.SeasonFX
-  SFX.mount({ season: 'spring', theme: 'light', timeOfDay: 'day', controls: false, persist: false, decor: true })
+  SFX.mount({ season: 'spring', theme: 'light', timeOfDay: 'day', controls: false, persist: false, trees: true })
 
   // 3) Spring titmouse click + hold-burst sakura vortex
   const sp = SFX.instance.scene.getDebugState()
@@ -1127,7 +1127,7 @@ test('v12: Top-corner tree leaf/blossom drops (all 4 seasons), season transition
   env.runFile(join(LIB_DIR, 'season-fx.js'))
 
   const SFX = env.window.SeasonFX
-  SFX.mount({ season: 'summer', theme: 'light', timeOfDay: 'day', controls: false, persist: false, decor: true })
+  SFX.mount({ season: 'summer', theme: 'light', timeOfDay: 'day', controls: false, persist: false, trees: true })
 
   // 1) Summer top-left & top-right boughs drop fluttering summer leaves on click
   assert.equal(SFX.triggerClick(80, 65), true, 'clicking summer top-left bough must register hit')
@@ -1164,7 +1164,7 @@ test('v12: Top-corner tree leaf/blossom drops (all 4 seasons), season transition
   SFX.unmount()
 })
 
-test('v13: Pure weather & season mode is default (decor: false) — animals/trees disabled, weather clicks & day-night active', () => {
+test('v13: Default mode keeps ground decor/animals ON (decor: true) and top-corner trees OFF (trees: false)', () => {
   const env = createMockEnv({ width: 1440, height: 900, dpr: 2 })
   installMockAudioContext(env.window)
   const { document } = env
@@ -1183,17 +1183,22 @@ test('v13: Pure weather & season mode is default (decor: false) — animals/tree
   const SFX = env.window.SeasonFX
   SFX.mount({ season: 'summer', theme: 'light', timeOfDay: 'day', controls: false, persist: false })
 
-  assert.equal(SFX.getState().decor, false, 'pure weather & season mode must default decor to false')
-  const su = SFX.instance.scene.getDebugState()
-  assert.equal(SFX.triggerClick(su.frogX, su.frogY - 12), false, 'frog hit zone must be disabled in pure weather mode')
-  assert.equal(SFX.triggerClick(80, 65), false, 'tree hit zone must be disabled in pure weather mode')
+  assert.equal(SFX.getState().decor, true, 'ground decor & animals must default to true')
+  assert.equal(SFX.getState().trees, false, 'top-corner trees must default to false')
 
+  // Top-corner tree hit zone disabled by default, while ground frog click works!
+  assert.equal(SFX.triggerClick(80, 65), false, 'top-corner tree hit zone must be disabled by default')
+  const su = SFX.instance.scene.getDebugState()
+  assert.equal(SFX.triggerClick(su.frogX, su.frogY - 12), true, 'ground frog click must work by default')
+
+  // Storm cloud lightning click still works
   SFX.triggerEvent('storm')
   env.stepFrame(16.67)
   const strikesBefore = SFX.instance.scene.getDebugState().lightningStrikes
-  assert.equal(SFX.triggerClick(620, 80), true, 'storm cloud lightning click must still work in pure weather mode')
+  assert.equal(SFX.triggerClick(620, 80), true, 'storm cloud lightning click must work')
   assert.equal(SFX.instance.scene.getDebugState().lightningStrikes, strikesBefore + 1)
 
+  // All 4 seasons render cleanly with ground decor ON and top trees OFF
   for (const s of ['spring', 'summer', 'autumn', 'winter']) {
     SFX.setSeason(s)
     for (let i = 0; i < 6; i++) env.stepFrame(16.67)

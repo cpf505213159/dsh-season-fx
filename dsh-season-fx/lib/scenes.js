@@ -1515,12 +1515,13 @@
         }
       }
 
-      // 动物、树木、风铃与底角花草仅在开启装饰模式（st.showDecor）时渲染
+      // 高空飞燕（装饰模式）
       if (st.showDecor) {
-      // 高空剪影飞燕
-      for (var swi = 0; swi < swallows.length; swi++) drawAnimeSwallow(ctx, pal, swallows[swi], isDark);
+        for (var swi = 0; swi < swallows.length; swi++) drawAnimeSwallow(ctx, pal, swallows[swi], isDark);
+      }
 
-      // 骨骼樱枝 + 水彩樱云底衬 + 花叶花苞 + 淡雅二次元樱枝玻璃风铃
+      // 顶部两角骨骼樱枝 + 枝头风铃（顶部树枝开关 st.showTrees）
+      if (st.showTrees) {
       drawCanopyWash(ctx, st, isDark, '255,204,224', '255,228,240', 1.0);
       renderSkeletalTrees(ctx, trees, wind, st, pal, isDark, drawList);
       // 左上樱枝悬挂玻璃风铃（透明樱粉玻璃罩 + 随风轻摆短册）
@@ -1588,8 +1589,11 @@
           }
         }
       }
+      }
 
       // 淡雅水彩底角花草丛（弯曲草叶 + 三叶草 + 格桑花/樱花）
+      if (st.showDecor) {
+      var blSp = st.bank.get('flowerBlossom');
       ctx.save();
       ctx.globalAlpha *= (isDark ? 0.78 : 0.76);
       var g1 = ctx.createLinearGradient(0, s.bottom, 0, s.bottom - 90);
@@ -1620,8 +1624,8 @@
       }
       ctx.restore();
 
-      // 右上樱枝灵动银喉长尾山雀（立体水彩绒毛 + 振翅 + 眨眼 + 摇尾 + 抛物线轻跳换枝）
-      if (titmouse && dn.nightness < 0.72) {
+      // 右上樱枝灵动银喉长尾山雀（栖于顶枝，随 st.showTrees 显示）
+      if (st.showTrees && titmouse && dn.nightness < 0.72) {
         var hopArc = Math.sin(titmouse.hop * Math.PI);
         var hopOff = hopArc * 16;
         var sqY = 1 + hopArc * 0.12;
@@ -1821,8 +1825,8 @@
       if (!lastState.showDecor) return false;
       var s = lastState.layout.stage;
       var pal = getPalette(lastState, 'spring');
-      // 0.5) 点击樱枝玻璃风铃：清脆摆动并洒下柔光星闪 + 空灵风铃音
-      if (Math.hypot(x - chimeX, y - (chimeY + 14)) <= 36) {
+      // 0.5) 点击樱枝玻璃风铃（仅开启顶枝时）
+      if (lastState.showTrees && Math.hypot(x - chimeX, y - (chimeY + 14)) <= 36) {
         chimeVel += (x < chimeX ? 3.8 : -3.8);
         for (var cg = 0; cg < 4 && glints.length < 20; cg++) {
           glints.push({ x: chimeX + rand(-18, 18), y: chimeY + rand(0, 32), life: 0.75, max: 0.75, sz: rand(6, 9), col: pal.sparkle });
@@ -1831,8 +1835,8 @@
         else if (typeof lastState.onChime === 'function') lastState.onChime();
         return true;
       }
-      // 0.6) 点击右上樱枝小肥啾：抛物线轻跳换枝、振翅啁啾冒 ♪ 并带落樱瓣
-      if (titmouse && Math.hypot(x - titmouse.x, y - titmouse.y) <= 36) {
+      // 0.6) 点击右上樱枝小肥啾（仅开启顶枝时）
+      if (lastState.showTrees && titmouse && Math.hypot(x - titmouse.x, y - titmouse.y) <= 36) {
         titmouse.fromX = titmouse.x; titmouse.fromY = titmouse.y;
         titmouse.alt = !titmouse.alt;
         titmouse.toX = titmouse.baseX + (titmouse.alt ? -28 : 0);
@@ -1873,7 +1877,8 @@
           return true;
         }
       }
-      // 2) 点击左上/右上樱花枝：枝条微震，簌簌飘落一阵樱吹雪
+      // 2) 点击左上/右上樱花枝（仅开启顶枝时）
+      if (lastState.showTrees) {
       var hitLeftBranch = x < s.left + 260 && y < s.top + 220;
       var hitRightBranch = x > s.right - 260 && y < s.top + 220;
       if (hitLeftBranch || hitRightBranch) {
@@ -1884,6 +1889,7 @@
         if (glints.length < 20) glints.push({ x: x, y: y, life: 0.7, max: 0.7, sz: 9, col: pal.sparkle });
         if (typeof lastState.onChime === 'function') lastState.onChime();
         return true;
+      }
       }
       return false;
     }
@@ -2698,10 +2704,13 @@
         ctx.restore();
       }
 
-      // 顶部树枝、底角荷叶粉荷与锦鲤（装饰模式）
+      // 顶部两角夏枝（顶部树枝开关 st.showTrees）
+      if (st.showTrees) {
+        drawWillows(ctx, st, pal, isDark);
+      }
+
+      // 底角荷叶粉荷与锦鲤（地上装饰模式 st.showDecor）
       if (st.showDecor) {
-      // 顶部两角垂柳嫩枝与随风摇曳柳丝（填补夏日顶角留白，晴时沐光、雨时滴露）
-      drawWillows(ctx, st, pal, isDark);
 
       // 角落荷叶与粉荷（随风与雨滴自然轻晃）
       var anchor = resolveCornerAnchor(st.layout, true, 118);
@@ -3204,8 +3213,8 @@
         ctx.stroke();
         ctx.restore();
       }
-      // 点击夏日绿荫枝飘落的翠绿树叶
-      if (summerLeaves.length) {
+      // 点击夏日绿荫枝飘落的翠绿树叶（顶部树枝开关 st.showTrees）
+      if (st.showTrees && summerLeaves.length) {
         var lfASp = st.bank.get('summerLeafA'), lfBSp = st.bank.get('summerLeafB');
         for (var slv2 = 0; slv2 < summerLeaves.length; slv2++) {
           var l2 = summerLeaves[slv2];
@@ -3382,8 +3391,8 @@
         wind.triggerSurge(0.9, s.width);
         return true;
       }
-      // 3.5) 点击顶部两角绿荫树枝：摇落一串飘舞的翠绿夏叶并洒下微光水露
-      if ((x < s.left + 250 && y < s.top + 210) || (x > s.right - 250 && y < s.top + 210)) {
+      // 3.5) 点击顶部两角绿荫树枝（仅开启顶枝时）
+      if (lastState.showTrees && ((x < s.left + 250 && y < s.top + 210) || (x > s.right - 250 && y < s.top + 210))) {
         wind.triggerSurge(0.55, s.width);
         var palW = getPalette(lastState, 'summer');
         for (var slk = 0; slk < 9 && summerLeaves.length < 36; slk++) {
@@ -3988,7 +3997,8 @@
         ctx.restore();
       }
 
-      // 骨骼秋枫银杏枝 + 暖金秋叶云底衬
+      // 骨骼秋枫银杏枝 + 暖金秋叶云底衬（顶部树枝开关 st.showTrees）
+      if (st.showTrees) {
       drawCanopyWash(ctx, st, isDark, '252,186,118', '246,152,112', 0.95);
       renderSkeletalTrees(ctx, trees, wind, st, pal, isDark, drawList);
       for (var di = 0; di < drawList.length; di++) {
@@ -3997,6 +4007,7 @@
         var lx = d.x + Math.cos(d.ang + it.side * it.off) * 5, ly = d.y + Math.sin(d.ang + it.side * it.off) * 5;
         drawSprite(ctx, st.bank.get(it.kind), lx, ly, it.sc, it.sc * (0.78 + 0.22 * Math.cos(st.time * it.sp + it.ph)), d.ang + fl, 0.9);
         leafPts.push(lx, ly);
+      }
       }
 
       // 底角摇曳秋日芒草
@@ -4290,8 +4301,8 @@
           }
         }
       }
-      // 2) 点击左上/右上枫杏枝：阵风微拂并洒下一片翻滚红枫银杏
-      if ((x < s.left + 260 && y < s.top + 220) || (x > s.right - 260 && y < s.top + 220)) {
+      // 2) 点击左上/右上枫杏枝（仅开启顶枝时）
+      if (lastState.showTrees && ((x < s.left + 260 && y < s.top + 220) || (x > s.right - 260 && y < s.top + 220))) {
         wind.triggerSurge(0.72, s.width);
         for (var i = 0; i < 10; i++) {
           spawnLeaf(s, false, x + rand(-46, 46), y + rand(-20, 32));
@@ -4962,8 +4973,8 @@
       drawSprite(ctx, frostSp, s.left, s.top, 0.96, 0.96, 0, isDark ? 0.68 : 0.68);
       drawSprite(ctx, frostSp, s.right, s.top, -0.96, 0.96, 0, isDark ? 0.68 : 0.68);
 
-      // 踏雪红梅枝（装饰模式）
-      if (st.showDecor) {
+      // 踏雪红梅枝（顶部树枝开关 st.showTrees）
+      if (st.showTrees) {
       drawCanopyWash(ctx, st, isDark, '210,228,252', '252,218,228', 0.82);
       renderSkeletalTrees(ctx, trees, wind, st, pal, isDark, drawList, { snowCap: true });
       var plumSp = st.bank.get('winterPlum'), pBudSp = st.bank.get('winterPlumBud');
@@ -5272,8 +5283,8 @@
         drawSprite(ctx, sp, c.x, c.y, sc, sc, c.rot, c.alpha * (far ? 0.56 : near ? 0.78 : 0.94));
       }
 
-      // 点击冬梅枝飘落的红梅花朵（装饰模式）
-      if (st.showDecor && plumPetals.length) {
+      // 点击冬梅枝飘落的红梅花朵（顶部树枝开关 st.showTrees）
+      if (st.showTrees && plumPetals.length) {
         var plumSpF = st.bank.get('winterPlum');
         for (var pp2 = 0; pp2 < plumPetals.length; pp2++) {
           var pl2 = plumPetals[pp2];
@@ -5412,8 +5423,8 @@
         if (typeof lastState.onChime === 'function') lastState.onChime();
         return true;
       }
-      // 1.5) 点击左上/右上踏雪红梅枝：摇落一串红梅花朵与蓬松雪粉
-      if ((x < s.left + 260 && y < s.top + 220) || (x > s.right - 260 && y < s.top + 220)) {
+      // 1.5) 点击左上/右上踏雪红梅枝（仅开启顶枝时）
+      if (lastState.showTrees && ((x < s.left + 260 && y < s.top + 220) || (x > s.right - 260 && y < s.top + 220))) {
         wind.triggerSurge(0.62, s.width);
         for (var pm = 0; pm < 9 && plumPetals.length < 36; pm++) {
           plumPetals.push({ x: x + rand(-46, 46), y: y + rand(-18, 32), vx: rand(-22, 42), vy: rand(12, 34), rot: rand(0, TAU), vr: rand(-2.2, 2.2), ph: rand(0, TAU), sz: rand(0.46, 0.72) });

@@ -58,7 +58,8 @@
     this.showControls = opts.controls !== false;
     this.pillPosition = opts.pillPosition || 'top-right';
     this.persist = persist;
-    this.decor = opts.decor === true;
+    this.decor = opts.decor !== false;
+    this.trees = opts.trees === true;
 
     this.canvas = null;
     this.ctx = null;
@@ -85,6 +86,7 @@
       activity: 0,
       idleSeconds: 0,
       showDecor: this.decor,
+      showTrees: this.trees,
       time: 0
     };
     this.dayNight = null;
@@ -966,6 +968,13 @@
     return this.decor;
   };
 
+  Engine.prototype.setTrees = function (b) {
+    this.trees = !!b;
+    this.state.showTrees = this.trees;
+    if (this.canvas) this._render();
+    return this.trees;
+  };
+
   Engine.prototype.triggerTyping = function (xNorm) {
     this.state.idleSeconds = 0;
     this.state.activity = Math.min(1, (this.state.activity || 0) + 0.22);
@@ -1042,6 +1051,7 @@
       enabled: this.enabled,
       intensity: this.intensity,
       decor: this.decor,
+      trees: this.trees,
       audio: this.audio ? this.audio.isEnabled() : false,
       reducedMotion: this.state.reducedMotion,
       dayNight: dn ? { mode: this.dayNight ? this.dayNight.getMode() : 'realtime', phase: dn.phase, period: dn.period, nightness: dn.nightness } : null,
@@ -1106,6 +1116,7 @@
     setAudioEnabled: function (b) { return inst ? inst.setAudioEnabled(b) : false; },
     setIntensity: function (m) { return inst ? inst.setIntensity(m) : 'normal'; },
     setDecor: function (b) { return inst ? inst.setDecor(b) : false; },
+    setTrees: function (b) { return inst ? inst.setTrees(b) : false; },
     triggerTyping: function (xNorm) { if (inst) inst.triggerTyping(xNorm); },
     triggerSend: function () { if (inst) inst.triggerSend(); },
     triggerClick: function (x, y) { return inst ? inst.triggerClick(x, y) : false; },
