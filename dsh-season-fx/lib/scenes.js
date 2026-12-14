@@ -1515,6 +1515,8 @@
         }
       }
 
+      // 动物、树木、风铃与底角花草仅在开启装饰模式（st.showDecor）时渲染
+      if (st.showDecor) {
       // 高空剪影飞燕
       for (var swi = 0; swi < swallows.length; swi++) drawAnimeSwallow(ctx, pal, swallows[swi], isDark);
 
@@ -1691,8 +1693,9 @@
           ctx.restore();
         }
       }
+      }
 
-      // 春季专属输入框微饰边：顶边极柔樱粉呼吸微光 + 左右两角淡雅水彩樱芽角饰 + 停瓣接触软影
+      // 春季专属输入框微饰边：顶边极柔樱粉呼吸微光 + 停瓣接触软影
       var comp = st.layout.composer;
       if (comp) {
         var spPulse = 0.82 + 0.18 * Math.sin(st.time * 1.3);
@@ -1704,11 +1707,14 @@
         ctx.fillStyle = spGlow;
         ctx.fillRect(comp.left + 8, comp.top - 12, Math.max(20, comp.width - 16), 20);
         ctx.restore();
-        // 左右上角轻卧的迷你樱花与嫩叶角饰
-        drawSprite(ctx, leafSp, comp.left + 10, comp.top - 2, 0.44, 0.44, -0.55, 0.78);
-        drawSprite(ctx, blSp, comp.left + 4, comp.top - 2, 0.46, 0.46, -0.25, 0.88);
-        drawSprite(ctx, leafSp, comp.right - 10, comp.top - 2, -0.44, 0.44, 0.55, 0.78);
-        drawSprite(ctx, blSp, comp.right - 4, comp.top - 2, 0.42, 0.42, 0.35, 0.86);
+        // 左右上角轻卧的迷你樱花与嫩叶角饰（装饰模式）
+        if (st.showDecor) {
+          var leafSpC = st.bank.get('leafSpring'), blSpC = st.bank.get('flowerBlossom');
+          drawSprite(ctx, leafSpC, comp.left + 10, comp.top - 2, 0.44, 0.44, -0.55, 0.78);
+          drawSprite(ctx, blSpC, comp.left + 4, comp.top - 2, 0.46, 0.46, -0.25, 0.88);
+          drawSprite(ctx, leafSpC, comp.right - 10, comp.top - 2, -0.44, 0.44, 0.55, 0.78);
+          drawSprite(ctx, blSpC, comp.right - 4, comp.top - 2, 0.42, 0.42, 0.35, 0.86);
+        }
 
         for (var rk = 0; rk < rested.length; rk++) {
           var rItem = rested[rk];
@@ -1747,8 +1753,10 @@
         }
         ctx.restore();
       }
-      // 凤尾彩蝶
-      for (var b = 0; b < butterflies.length; b++) drawAnimeButterfly(ctx, st, butterflies[b], isDark);
+      // 凤尾彩蝶（装饰模式）
+      if (st.showDecor) {
+        for (var b = 0; b < butterflies.length; b++) drawAnimeButterfly(ctx, st, butterflies[b], isDark);
+      }
       // 花粉光尘粒子
       drawMoteParticles(ctx, st, motes, isDark, 1);
       // 花间星闪
@@ -1810,6 +1818,7 @@
     function onClick(x, y) {
       if (!lastState || lastState.reducedMotion) return false;
       if (sky.onClick(x, y, lastState)) return true;
+      if (!lastState.showDecor) return false;
       var s = lastState.layout.stage;
       var pal = getPalette(lastState, 'spring');
       // 0.5) 点击樱枝玻璃风铃：清脆摆动并洒下柔光星闪 + 空灵风铃音
@@ -2689,6 +2698,8 @@
         ctx.restore();
       }
 
+      // 顶部树枝、底角荷叶粉荷与锦鲤（装饰模式）
+      if (st.showDecor) {
       // 顶部两角垂柳嫩枝与随风摇曳柳丝（填补夏日顶角留白，晴时沐光、雨时滴露）
       drawWillows(ctx, st, pal, isDark);
 
@@ -2819,6 +2830,7 @@
           ctx.restore();
         }
         drawSprite(ctx, leafSp, oppX, s.bottom - 12 - bob * 0.6, anchor.isRight ? -0.68 : 0.68, 0.68, 0, 0.78);
+      }
       }
 
       // 夏季专属输入框微饰边：晴天顶边清透水波焦散微光纹，雨天无缝过渡为沿边晶莹小水珠
@@ -2988,6 +3000,8 @@
       }
       ctx.restore();
 
+      // 青蛙、蜻蜓、水黾与树枝落叶（装饰模式）
+      if (st.showDecor) {
       // 挤压拉伸二次元青蛙 + 雷暴雨侧手举荷叶伞 + 闪电惊抖 + 鼓腮轻鸣声波 + 深夜打瞌睡闭眼
       var dnF = getDayNight(st);
       var frogSleeping = dnF.nightness > 0.65 && (frog.state === 'idle' || frog.state === 'blink') && frog.croak <= 0.05 && stormIntensity < 0.35 && rainIntensity < 0.35;
@@ -3198,6 +3212,7 @@
           drawSprite(ctx, l2.kind === 'summerLeafA' ? lfASp : lfBSp, l2.x, l2.y, l2.sz, l2.sz * (0.45 + 0.55 * Math.abs(Math.cos(l2.ph))), l2.rot, 0.92);
         }
       }
+      }
       // 水雾光尘粒子
       drawMoteParticles(ctx, st, motes, isDark, 1 - stormIntensity * 0.5);
 
@@ -3305,6 +3320,14 @@
       if (sky.onClick(x, y, lastState)) return true;
       var s = lastState.layout.stage, comp = lastState.layout.composer;
       var anchor = resolveCornerAnchor(lastState.layout, true, 118);
+      if (!lastState.showDecor) {
+        if ((stormIntensity > 0.35 || weather.getPhase() === 'storm') && y < s.top + Math.max(170, s.height * 0.28)) {
+          spawnLightning(s, x);
+          wind.triggerSurge(0.9, s.width);
+          return true;
+        }
+        return false;
+      }
       // 1) 点击青蛙：鼓腮“呱”一声并立刻抛物线跳走；连点直接跃上输入框边缘陪你几秒并冒出 ♪
       if (frog && Math.hypot(x - frog.x, y - (frog.y - 14)) <= 46) {
         var nowT = lastState.time || 0;
@@ -3911,6 +3934,8 @@
         ctx.restore();
       }
 
+      // 孔明灯、大雁、秋枝、芒草与小橘猫（装饰模式）
+      if (st.showDecor) {
       // 秋夜远空暖橙孔明灯（柔和光晕 + 底部暖烛火）
       if (lanterns.length) {
         ctx.save();
@@ -4120,8 +4145,9 @@
           ctx.restore();
         }
       }
+      }
 
-      // 秋季专属输入框微饰边：暖金落日顶边轮廓光 + 左右上角红枫/银杏压花小角饰 + 停叶接触软影
+      // 秋季专属输入框微饰边：暖金落日顶边轮廓光 + 停叶接触软影
       if (comp) {
         var auPulse = 0.84 + 0.16 * Math.sin(st.time * 1.1);
         ctx.save();
@@ -4132,8 +4158,10 @@
         ctx.fillStyle = auGlow;
         ctx.fillRect(comp.left + 8, comp.top - 11, Math.max(20, comp.width - 16), 19);
         ctx.restore();
-        drawSprite(ctx, st.bank.get('ginkgo'), comp.left + 8, comp.top - 2, 0.44, 0.44, -0.45, 0.82);
-        drawSprite(ctx, st.bank.get('maple'), comp.right - 8, comp.top - 2, 0.44, 0.44, 0.42, 0.84);
+        if (st.showDecor) {
+          drawSprite(ctx, st.bank.get('ginkgo'), comp.left + 8, comp.top - 2, 0.44, 0.44, -0.45, 0.82);
+          drawSprite(ctx, st.bank.get('maple'), comp.right - 8, comp.top - 2, 0.44, 0.44, 0.42, 0.84);
+        }
 
         for (var k = 0; k < settled.length; k++) {
           var sl = settled[k];
@@ -4222,6 +4250,19 @@
       if (sky.onClick(x, y, lastState)) return true;
       var s = lastState.layout.stage;
       var pal = getPalette(lastState, 'autumn');
+      if (!lastState.showDecor) {
+        if ((gust > 0.45 || weather.getPhase() === 'gale') && y < s.top + s.height * 0.48) {
+          wind.triggerSurge(0.95, s.width);
+          ribbons.push({ x: x + 120, y: y, len: rand(200, 300), amp: rand(18, 30), vx: rand(460, 620), a: 0.62, gale: true });
+          for (var gl0 = 0; gl0 < 7; gl0++) spawnLeaf(s, false, x + rand(-48, 48), y + rand(-24, 24));
+          for (var gf0 = 0; gf0 < 8 && flecks.length < 56; gf0++) {
+            flecks.push({ x: x + rand(-24, 24), y: y + rand(-18, 18), vx: rand(120, 260), vy: rand(-45, 45), r: rand(1.5, 2.8), rot: rand(0, TAU), col: gf0 % 2 ? pal.ginkgoA : pal.mapleB, life: rand(0.9, 1.6), max: 1.6 });
+          }
+          if (typeof lastState.onChime === 'function') lastState.onChime();
+          return true;
+        }
+        return false;
+      }
       // 0.5) 点击秋夜孔明灯：暖光亮起加速上浮并洒下金色微星
       for (var lni3 = 0; lni3 < lanterns.length; lni3++) {
         var ln3 = lanterns[lni3];
@@ -4921,7 +4962,8 @@
       drawSprite(ctx, frostSp, s.left, s.top, 0.96, 0.96, 0, isDark ? 0.68 : 0.68);
       drawSprite(ctx, frostSp, s.right, s.top, -0.96, 0.96, 0, isDark ? 0.68 : 0.68);
 
-      // 踏雪红梅枝（冷墨梅枝 + 枝节圆润蓬松雪团 + 疏落淡朱红梅花与花苞）
+      // 踏雪红梅枝（装饰模式）
+      if (st.showDecor) {
       drawCanopyWash(ctx, st, isDark, '210,228,252', '252,218,228', 0.82);
       renderSkeletalTrees(ctx, trees, wind, st, pal, isDark, drawList, { snowCap: true });
       var plumSp = st.bank.get('winterPlum'), pBudSp = st.bank.get('winterPlumBud');
@@ -4937,6 +4979,7 @@
           drawSprite(ctx, plumSp, d.x + Math.cos(faW) * 5 * it.sc, d.y + Math.sin(faW) * 5 * it.sc, it.sc, it.sc, it.ph + flW, 0.96);
         }
       }
+      }
 
       // 钻石尘冬日星芒
       for (var k = 0; k < stars.length; k++) {
@@ -4947,6 +4990,8 @@
 
       drawComposerSnowRim(ctx, st, pal);
 
+      // 小雪人与小雪兔（装饰模式）
+      if (st.showDecor) {
       // 灵动动漫小雪人（夜晚歪头熟睡飘 zZ、暴风雪缩身帽顶落雪眯眼 > <、连击开心蹦跳转圈 + 真实惯性双尾红围巾）
       var bodySp = st.bank.get('snowmanBody');
       var pose = computeSnowmanPose(st);
@@ -5187,6 +5232,7 @@
       ctx.beginPath(); ctx.ellipse(-5.5, 8.8, 2.8, 2.0, -0.2, 0, TAU); ctx.fill(); ctx.stroke();
       ctx.beginPath(); ctx.ellipse(5.5, 8.8, 2.8, 2.0, 0.2, 0, TAU); ctx.fill(); ctx.stroke();
       ctx.restore();
+      }
     }
 
     function renderFront(ctx, st) {
@@ -5226,8 +5272,8 @@
         drawSprite(ctx, sp, c.x, c.y, sc, sc, c.rot, c.alpha * (far ? 0.56 : near ? 0.78 : 0.94));
       }
 
-      // 点击冬梅枝飘落的红梅花朵
-      if (plumPetals.length) {
+      // 点击冬梅枝飘落的红梅花朵（装饰模式）
+      if (st.showDecor && plumPetals.length) {
         var plumSpF = st.bank.get('winterPlum');
         for (var pp2 = 0; pp2 < plumPetals.length; pp2++) {
           var pl2 = plumPetals[pp2];
@@ -5305,6 +5351,7 @@
     function onClick(x, y) {
       if (!lastState || lastState.reducedMotion) return false;
       if (sky.onClick(x, y, lastState)) return true;
+      if (!lastState.showDecor) return false;
       var s = lastState.layout.stage;
       // 0.4) 点击雪人身边小雪兔：欢快蹦一下冒 ♥ + 轻脆踩雪声
       var bDirC = snowmanX > s.left + s.width * 0.5 ? -1 : 1;

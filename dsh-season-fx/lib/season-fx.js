@@ -58,6 +58,7 @@
     this.showControls = opts.controls !== false;
     this.pillPosition = opts.pillPosition || 'top-right';
     this.persist = persist;
+    this.decor = opts.decor === true;
 
     this.canvas = null;
     this.ctx = null;
@@ -83,6 +84,7 @@
       mouse: { x: -9999, y: -9999, vx: 0, vy: 0, active: false },
       activity: 0,
       idleSeconds: 0,
+      showDecor: this.decor,
       time: 0
     };
     this.dayNight = null;
@@ -957,6 +959,13 @@
     return this.intensity;
   };
 
+  Engine.prototype.setDecor = function (b) {
+    this.decor = !!b;
+    this.state.showDecor = this.decor;
+    if (this.canvas) this._render();
+    return this.decor;
+  };
+
   Engine.prototype.triggerTyping = function (xNorm) {
     this.state.idleSeconds = 0;
     this.state.activity = Math.min(1, (this.state.activity || 0) + 0.22);
@@ -1032,6 +1041,7 @@
       resolvedTheme: this.state.theme,
       enabled: this.enabled,
       intensity: this.intensity,
+      decor: this.decor,
       audio: this.audio ? this.audio.isEnabled() : false,
       reducedMotion: this.state.reducedMotion,
       dayNight: dn ? { mode: this.dayNight ? this.dayNight.getMode() : 'realtime', phase: dn.phase, period: dn.period, nightness: dn.nightness } : null,
@@ -1095,6 +1105,7 @@
     setTimeOfDay: function (v) { if (inst) inst.setTimeOfDay(v); },
     setAudioEnabled: function (b) { return inst ? inst.setAudioEnabled(b) : false; },
     setIntensity: function (m) { return inst ? inst.setIntensity(m) : 'normal'; },
+    setDecor: function (b) { return inst ? inst.setDecor(b) : false; },
     triggerTyping: function (xNorm) { if (inst) inst.triggerTyping(xNorm); },
     triggerSend: function () { if (inst) inst.triggerSend(); },
     triggerClick: function (x, y) { return inst ? inst.triggerClick(x, y) : false; },
