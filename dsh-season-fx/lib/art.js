@@ -661,27 +661,92 @@
   }
 
   function drawSnowCrystal(ctx, p, style) {
-    var cx = 22, cy = 22, r = style === 1 ? 16 : style === 2 ? 14.5 : 13;
+    var cx = 22, cy = 22;
     ctx.save(); ctx.translate(cx, cy);
-    var glowG = ctx.createRadialGradient(0, 0, 1, 0, 0, r + 4);
-    glowG.addColorStop(0, p.snowGlow); glowG.addColorStop(1, 'rgba(180,218,255,0)');
-    ctx.fillStyle = glowG; ctx.beginPath(); ctx.arc(0, 0, r + 4, 0, TAU); ctx.fill();
+    if (style === 3) {
+      // 3) 真实自然蓬松雪绒团（多层错位柔羽辐射渐变，浅色模式用柔冰灰蓝实心避免白底“空心泡泡”感）
+      var isLightSnow = p.snowCore === '#88b8ee';
+      var lobes = [
+        [0, 0, 12.0, 0.92],
+        [-3.4, -2.2, 7.6, 0.78],
+        [3.6, -1.5, 7.2, 0.74],
+        [-1.6, 3.2, 7.0, 0.72],
+        [2.5, 2.8, 6.4, 0.68]
+      ];
+      for (var li = 0; li < lobes.length; li++) {
+        var lb = lobes[li];
+        var g = ctx.createRadialGradient(lb[0], lb[1], 0.4, lb[0], lb[1], lb[2]);
+        if (isLightSnow) {
+          g.addColorStop(0, 'rgba(196, 220, 248, ' + (lb[3] * 0.85) + ')');
+          g.addColorStop(0.50, 'rgba(176, 208, 244, ' + (lb[3] * 0.48) + ')');
+          g.addColorStop(1, 'rgba(176, 208, 244, 0)');
+        } else {
+          g.addColorStop(0, 'rgba(255, 255, 255, ' + lb[3] + ')');
+          g.addColorStop(0.45, p.snowMid);
+          g.addColorStop(0.78, p.snowGlow);
+          g.addColorStop(1, 'rgba(180, 218, 255, 0)');
+        }
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(lb[0], lb[1], lb[2], 0, TAU); ctx.fill();
+      }
+      var coreG = ctx.createRadialGradient(-0.8, -0.8, 0.4, 0, 0, 5.8);
+      coreG.addColorStop(0, isLightSnow ? 'rgba(232, 243, 255, 0.92)' : 'rgba(255, 255, 255, 0.96)');
+      coreG.addColorStop(1, 'rgba(210, 232, 255, 0)');
+      ctx.fillStyle = coreG;
+      ctx.beginPath(); ctx.arc(0, 0, 5.8, 0, TAU); ctx.fill();
+      ctx.restore();
+      return;
+    }
 
+    // 1 & 2) 极纤细轻透冰晶雪花（细腻羽状枝杈 + 通透冰光晕，告别粗硬贴图感）
+    var r = style === 1 ? 15.5 : 14;
+    var glowG = ctx.createRadialGradient(0, 0, 0.8, 0, 0, r + 4.5);
+    glowG.addColorStop(0, 'rgba(255, 255, 255, 0.55)');
+    glowG.addColorStop(0.45, p.snowGlow);
+    glowG.addColorStop(1, 'rgba(180, 218, 255, 0)');
+    ctx.fillStyle = glowG; ctx.beginPath(); ctx.arc(0, 0, r + 4.5, 0, TAU); ctx.fill();
+
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     for (var i = 0; i < 6; i++) {
       ctx.save(); ctx.rotate((i * Math.PI) / 3);
       var branch = style === 1
-        ? makePath('M 0 0 L 0 -15 M 0 -6 L -3.5 -9.5 M 0 -6 L 3.5 -9.5 M 0 -10.5 L -2.8 -13.2 M 0 -10.5 L 2.8 -13.2')
-        : style === 2
-          ? makePath('M 0 0 L 0 -14 M 0 -7 L -4 -9 M 0 -7 L 4 -9 M -2 -11 L 0 -14.5 L 2 -11')
-          : makePath('M 0 0 L 0 -12.5 M 0 -5 L -2.6 -7.6 M 0 -5 L 2.6 -7.6 M 0 -9 L -1.8 -10.8 M 0 -9 L 1.8 -10.8');
-      ctx.strokeStyle = p.snowCore; ctx.lineWidth = 1.8; ctx.stroke(branch);
-      ctx.strokeStyle = p.snowHighlight; ctx.lineWidth = 0.85; ctx.stroke(branch);
+        ? makePath('M 0 -2.2 L 0 -14.5 M 0 -5.5 L -3.4 -8.8 M 0 -5.5 L 3.4 -8.8 M 0 -9.4 L -3.2 -12.4 M 0 -9.4 L 3.2 -12.4 M 0 -12.2 L -1.6 -13.8 M 0 -12.2 L 1.6 -13.8')
+        : makePath('M 0 -2 L 0 -13.5 M 0 -6.4 L -3.8 -8.6 M 0 -6.4 L 3.8 -8.6 M 0 -10.2 L -2.2 -12.2 M 0 -10.2 L 2.2 -12.2');
+      ctx.globalAlpha = 0.72;
+      ctx.strokeStyle = p.snowCore; ctx.lineWidth = 1.05; ctx.stroke(branch);
+      ctx.globalAlpha = 0.92;
+      ctx.strokeStyle = p.snowHighlight; ctx.lineWidth = 0.55; ctx.stroke(branch);
+      if (style === 2) {
+        ctx.fillStyle = p.snowHighlight;
+        ctx.beginPath(); ctx.arc(0, -13.5, 0.9, 0, TAU); ctx.fill();
+      }
       ctx.restore();
     }
-    var hex = makePath('M 0 -4.2 L 3.6 -2.1 L 3.6 2.1 L 0 4.2 L -3.6 2.1 L -3.6 -2.1 Z');
-    ctx.fillStyle = p.snowMid; ctx.fill(hex);
-    ctx.strokeStyle = p.snowHighlight; ctx.lineWidth = 0.75; ctx.stroke(hex);
+    ctx.globalAlpha = 0.78;
+    var hex = makePath('M 0 -3.2 L 2.8 -1.6 L 2.8 1.6 L 0 3.2 L -2.8 1.6 L -2.8 -1.6 Z');
+    ctx.fillStyle = p.snowHighlight; ctx.fill(hex);
+    ctx.strokeStyle = p.snowCore; ctx.lineWidth = 0.55; ctx.stroke(hex);
     ctx.restore();
+  }
+
+  function drawSnowFluff(ctx, p) {
+    // 轻柔羽化雪粉绒粒（浅色模式实心柔粉冰蓝、深色模式通透雪白，杜绝白底“空心泡泡”感）
+    var isLightSnow = p.snowCore === '#88b8ee';
+    var g = ctx.createRadialGradient(11.5, 11.5, 0.4, 12, 12, 10.2);
+    if (isLightSnow) {
+      g.addColorStop(0, 'rgba(182, 212, 246, 0.90)');
+      g.addColorStop(0.42, 'rgba(168, 202, 242, 0.52)');
+      g.addColorStop(0.76, 'rgba(168, 202, 242, 0.16)');
+      g.addColorStop(1, 'rgba(168, 202, 242, 0)');
+    } else {
+      g.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
+      g.addColorStop(0.32, p.snowMid);
+      g.addColorStop(0.68, p.snowGlow);
+      g.addColorStop(1, 'rgba(180, 218, 255, 0)');
+    }
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(12, 12, 10.2, 0, TAU); ctx.fill();
   }
 
   function drawFrostCorner(ctx, p) {
@@ -870,6 +935,7 @@
     clover: { w: 26, h: 26, ax: 0.5, ay: 0.5, draw: function (ctx, P) { drawClover(ctx, P.spring); } },
     cosmos: { w: 32, h: 32, ax: 0.5, ay: 0.5, draw: function (ctx, P) { drawCosmos(ctx, P.spring); } },
     summerLeafA: { w: 38, h: 30, ax: 0.12, ay: 0.5, draw: function (ctx, P) { drawSummerLeaf(ctx, P.summer, 1); } },
+    snowFluff: { w: 24, h: 24, ax: 0.5, ay: 0.5, draw: function (ctx, P) { drawSnowFluff(ctx, P.winter); } },
     summerLeafB: { w: 38, h: 30, ax: 0.12, ay: 0.5, draw: function (ctx, P) { drawSummerLeaf(ctx, P.summer, 2); } },
     winterPlum: { w: 40, h: 40, ax: 0.5, ay: 0.5, draw: function (ctx, P) { drawWinterPlum(ctx, P.winter); } },
     winterPlumBud: { w: 20, h: 20, ax: 0.5, ay: 0.5, draw: function (ctx, P) { drawWinterPlumBud(ctx, P.winter); } },

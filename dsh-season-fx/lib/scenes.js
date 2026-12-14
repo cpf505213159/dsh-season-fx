@@ -4482,14 +4482,21 @@
     }
 
     function spawnCrystal(s, seeded) {
-      var z = Math.random() < 0.25 ? rand(0.45, 0.65) : rand(0.72, 1.25);
+      var rDepth = Math.random();
+      var z = rDepth < 0.30 ? rand(0.38, 0.62) : (rDepth < 0.82 ? rand(0.68, 1.05) : rand(1.14, 1.46));
+      var isFluff = Math.random() < 0.68;
+      var kind = isFluff ? 'snowCrystal3' : (Math.random() < 0.55 ? 'snowCrystal1' : 'snowCrystal2');
       return {
-        x: seeded ? rand(s.left - 40, s.right + 40) : rand(s.left - 140, s.right + 40),
-        y: seeded ? rand(s.top - 10, s.bottom) : rand(s.top - 36, s.top - 6),
-        z: z, vx: rand(-8, 14), vy: rand(22, 46) * z,
-        rot: rand(0, TAU), vr: rand(-0.65, 0.65),
-        sz: rand(0.38, 0.74), alpha: rand(0.66, 0.94),
-        kind: pick(['snowCrystal1', 'snowCrystal2', 'snowCrystal3'])
+        x: seeded ? rand(s.left - 40, s.right + 40) : rand(s.left - 160, s.right + 50),
+        y: seeded ? rand(s.top - 10, s.bottom) : rand(s.top - 40, s.top - 6),
+        z: z, vx: rand(-10, 14), vy: rand(16, 38) * z,
+        rot: rand(0, TAU), vr: rand(-0.45, 0.45),
+        swayPh: rand(0, TAU), swaySpd: rand(0.75, 1.85), swayAmp: rand(10, 26) * z,
+        tumblePh: rand(0, TAU), tumbleSpd: rand(0.6, 1.6),
+        sz: isFluff ? rand(0.30, 0.62) : rand(0.34, 0.64),
+        alpha: rand(0.58, 0.90),
+        kind: kind,
+        isFluff: isFluff
       };
     }
 
@@ -4502,14 +4509,21 @@
       sky.init(st);
       buildScenery(st);
 
-      var nCrys = st.reducedMotion ? 16 : 38;
-      var nDust = st.reducedMotion ? 26 : 86;
+      var nCrys = st.reducedMotion ? 18 : 48;
+      var nDust = st.reducedMotion ? 32 : 112;
       crystals = [];
       for (var i = 0; i < nCrys; i++) crystals.push(spawnCrystal(s, true));
 
       dust = [];
       for (var d = 0; d < nDust; d++) {
-        dust.push({ x: rand(s.left, s.right), y: rand(s.top, s.bottom), r: rand(1.1, 2.8), vy: rand(16, 36), vx: rand(-6, 12), ph: rand(0, TAU), a: rand(0.42, 0.85) });
+        var dz = rand(0.45, 1.15);
+        dust.push({
+          x: rand(s.left, s.right), y: rand(s.top, s.bottom),
+          z: dz, r: rand(1.4, 3.6) * dz,
+          vy: rand(14, 34) * dz, vx: rand(-6, 12),
+          ph: rand(0, TAU), swaySpd: rand(0.65, 1.55),
+          a: rand(0.36, 0.82)
+        });
       }
 
       bokeh = [];
@@ -4677,9 +4691,13 @@
 
       for (var i = 0; i < crystals.length; i++) {
         var c = crystals[i], wvC = wind.at(c.x, c.y, st.time, s.width);
-        c.rot += c.vr * (1 + blizzardIntensity * 1.8) * dt * mul;
-        c.vx = lerp(c.vx, wvC[0] * c.z * (0.65 + blizzardIntensity * 0.65), dt * 1.8);
-        c.vy = lerp(c.vy, (26 + blizzardIntensity * 48) * c.z, dt * 1.5);
+        c.swayPh += c.swaySpd * (1 + blizzardIntensity * 0.8) * dt * mul;
+        c.tumblePh += c.tumbleSpd * (1 + blizzardIntensity * 1.1) * dt * mul;
+        c.rot += c.vr * (1 + blizzardIntensity * 1.5) * dt * mul;
+        var flutterX = Math.sin(c.swayPh) * c.swayAmp * (1 - blizzardIntensity * 0.45);
+        var floatMod = 1 + 0.18 * Math.cos(c.swayPh * 0.85) * (1 - blizzardIntensity * 0.6);
+        c.vx = lerp(c.vx, wvC[0] * c.z * (0.62 + blizzardIntensity * 0.72) + flutterX, dt * 2.0);
+        c.vy = lerp(c.vy, (21 + blizzardIntensity * 46) * c.z * floatMod, dt * 1.6);
         var prevY = c.y;
         c.x += c.vx * dt * mul; c.y += c.vy * dt * mul;
         // 雪花落在输入框上沿时形成圆润动态小雪包（就近融合避免冗余叠堆）
@@ -4708,15 +4726,18 @@
         if (c.y > s.bottom + 24 || c.x > s.right + 60) crystals[i] = spawnCrystal(s, false);
       }
 
-      var dustActive = Math.ceil(dust.length * (0.55 + 0.45 * blizzardIntensity));
+      var dustActive = Math.ceil(dust.length * (0.60 + 0.40 * blizzardIntensity));
       for (var d = 0; d < dustActive; d++) {
         var p = dust[d], dw = wind.at(p.x, p.y, st.time, s.width);
-        p.ph += dt * 0.9 * mul;
-        p.x += (dw[0] * (0.45 + blizzardIntensity * 0.9) + Math.sin(p.ph) * 8) * dt * mul;
-        p.y += (p.vy * (1 + blizzardIntensity * 1.4)) * dt * mul;
-        if (p.y > s.bottom + 8 || p.x > s.right + 16) {
-          p.y = Math.random() < blizzardIntensity * 0.5 ? rand(s.top, s.bottom) : s.top - 8;
-          p.x = Math.random() < blizzardIntensity * 0.5 ? s.left - 8 : rand(s.left - 40, s.right);
+        p.ph += (p.swaySpd || 0.9) * dt * mul;
+        var dVx = dw[0] * (p.z || 0.8) * (0.48 + blizzardIntensity * 0.92) + Math.sin(p.ph) * 11 * (p.z || 0.8);
+        var dVy = p.vy * (1 + blizzardIntensity * 1.35) * (0.90 + 0.14 * Math.cos(p.ph * 0.8));
+        p.vx = dVx;
+        p.x += dVx * dt * mul;
+        p.y += dVy * dt * mul;
+        if (p.y > s.bottom + 10 || p.x > s.right + 20) {
+          p.y = Math.random() < blizzardIntensity * 0.5 ? rand(s.top, s.bottom) : s.top - 10;
+          p.x = Math.random() < blizzardIntensity * 0.5 ? s.left - 10 : rand(s.left - 50, s.right);
         }
       }
 
@@ -5262,25 +5283,27 @@
         ctx.restore();
       }
 
-      // 细雪尘粒子（暴风雪时加密斜飘）
-      ctx.save();
-      var baseA = ctx.globalAlpha;
-      var dustActive = Math.ceil(dust.length * (0.55 + 0.45 * blizzardIntensity));
+      // 轻柔羽化雪粉绒粒（带景深透明度与暴风雪风向动态拉丝，告别生硬小圆点）
+      var fluffSp = st.bank.get('snowFluff');
+      var dustActive = Math.ceil(dust.length * (0.60 + 0.40 * blizzardIntensity));
       for (var d = 0; d < dustActive; d++) {
         var p = dust[d];
-        ctx.globalAlpha = baseA * p.a * (0.72 + 0.28 * Math.sin(st.time * 1.4 + p.ph));
-        ctx.fillStyle = pal.snowDust;
-        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, TAU); ctx.fill();
+        var dAl = p.a * (0.76 + 0.24 * Math.sin(st.time * 1.4 + p.ph)) * ((p.z || 0.8) < 0.65 ? 0.62 : 0.92);
+        var fSc = p.r * 0.145;
+        var stretch = blizzardIntensity > 0.25 ? (1 + blizzardIntensity * 0.75) : 1;
+        var fAng = blizzardIntensity > 0.25 ? Math.atan2(p.vy * (1 + blizzardIntensity * 1.35), p.vx || 1) : 0;
+        drawSprite(ctx, fluffSp, p.x, p.y, fSc * stretch, fSc, fAng, dAl);
       }
-      ctx.restore();
 
-      // 三层景深六角冰晶雪花
+      // 三层景深自然飘雪（68% 柔绒雪团 + 32% 极细冰晶雪花，带 3D 翻滚透视与远近景深虚化）
       for (var i = 0; i < crystals.length; i++) {
         var c = crystals[i];
-        var far = c.z < 0.66, near = c.z > 1.12;
+        var far = c.z < 0.64, near = c.z > 1.12;
         var sp = (far || near) ? st.bank.getSoft(c.kind) : st.bank.get(c.kind);
-        var sc = c.sz * c.z * (near ? 1.25 : 1);
-        drawSprite(ctx, sp, c.x, c.y, sc, sc, c.rot, c.alpha * (far ? 0.56 : near ? 0.78 : 0.94));
+        var sc = c.sz * c.z * (near ? 1.28 : 1);
+        var tumble = c.isFluff ? (0.86 + 0.14 * Math.abs(Math.cos(c.tumblePh))) : (0.62 + 0.38 * Math.abs(Math.cos(c.tumblePh)));
+        var depthA = far ? 0.48 : near ? 0.62 : 0.88;
+        drawSprite(ctx, sp, c.x, c.y, sc, sc * tumble, c.rot, c.alpha * depthA);
       }
 
       // 点击冬梅枝飘落的红梅花朵（顶部树枝开关 st.showTrees）
