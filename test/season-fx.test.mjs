@@ -886,12 +886,24 @@ test('v8: Extended weather durations, storm darkening & cloud lightning click, f
   assert.equal(SFX.triggerClick(dfBefore.dragonflyX, dfBefore.dragonflyY), true, 'clicking dragonfly must register hit')
   assert.equal(SFX.instance.scene.getDebugState().dragonflyPhase, 'dart', 'clicking dragonfly must make it dart swiftly')
 
-  // 3) Summer thunderstorm: frog holds lotus-leaf umbrella, clicking dark storm cloud triggers lightning & startles frog
+  // 3) Summer thunderstorm: frog holds lotus-leaf umbrella (even while blinking), clicking dark storm cloud triggers lightning & startles frog
   SFX.triggerEvent('storm')
   env.stepFrame(16.67)
   const stStorm = SFX.instance.scene.getDebugState()
   assert.equal(stStorm.frogHasUmbrella, true, 'idle frog in thunderstorm must hold mini lotus-leaf umbrella')
-  const strikesBefore = stStorm.lightningStrikes
+  // Step forward until frog blinks and verify umbrella never vanishes during expression switch
+  let sawBlinkWithUmbrella = false
+  for (let i = 0; i < 160; i++) {
+    env.stepFrame(50)
+    const dbgNow = SFX.instance.scene.getDebugState()
+    if (dbgNow.frogState === 'blink') {
+      assert.equal(dbgNow.frogHasUmbrella, true, 'frog must keep holding umbrella while blinking')
+      sawBlinkWithUmbrella = true
+      break
+    }
+  }
+  assert.equal(sawBlinkWithUmbrella, true, 'frog must blink during storm while continuously holding umbrella')
+  const strikesBefore = SFX.instance.scene.getDebugState().lightningStrikes
   assert.equal(SFX.triggerClick(620, 80), true, 'clicking top dark storm clouds must summon manual lightning')
   assert.equal(SFX.instance.scene.getDebugState().lightningStrikes, strikesBefore + 1, 'manual cloud click must spawn a new lightning bolt')
 

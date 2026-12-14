@@ -2990,23 +2990,24 @@
 
       // 挤压拉伸二次元青蛙 + 雷暴雨侧手举荷叶伞 + 闪电惊抖 + 鼓腮轻鸣声波 + 深夜打瞌睡闭眼
       var dnF = getDayNight(st);
-      var frogSleeping = dnF.nightness > 0.65 && frog.state === 'idle' && frog.croak <= 0.05 && stormIntensity < 0.35;
-      var frogHasUmbrella = frog.state === 'idle' && stormIntensity > 0.35;
+      var frogSleeping = dnF.nightness > 0.65 && (frog.state === 'idle' || frog.state === 'blink') && frog.croak <= 0.05 && stormIntensity < 0.35 && rainIntensity < 0.35;
+      var frogHasUmbrella = frog.state !== 'jump' && (stormIntensity > 0.35 || rainIntensity > 0.35);
       var frogKey = frog.state === 'jump' ? 'frogJump' : frog.state === 'crouch' ? 'frogCrouch' : (frog.state === 'blink' || frogSleeping) ? 'frogBlink' : 'frogIdle';
-      var breath = frog.state === 'idle' ? (1 + (frogSleeping ? 0.016 : 0.024) * Math.sin(st.time * (frogSleeping ? 1.8 : 3.1))) : 1;
+      var breath = (frog.state === 'idle' || frog.state === 'blink') ? (1 + (frogSleeping ? 0.016 : 0.024) * Math.sin(st.time * (frogSleeping ? 1.8 : 3.1))) : 1;
       var stormDuck = frogHasUmbrella ? 0.90 : 1;
       var startleJit = (frog.startle || 0) > 0.05 ? Math.sin(st.time * 52) * 2.6 * frog.startle : 0;
       var croakPuff = frog.croak > 0 ? Math.sin(frog.croak * Math.PI) : 0;
       var sqX = 1 + frog.landSquash * 0.16 + croakPuff * 0.08 + (frog.state === 'jump' ? -0.08 : 0);
       var sqY = (1 - frog.landSquash * 0.14 + croakPuff * 0.04 + (frog.state === 'jump' ? 0.1 : 0)) * breath * stormDuck;
       var frogOnRightSide = frog.x > st.layout.stage.left + st.layout.stage.width * 0.5;
-      var watchTilt = (frog.watchTimer > 0 && frog.state === 'idle' && !frogSleeping) ? ((frogOnRightSide ? -0.065 : 0.065) * clamp(frog.watchTimer, 0, 1)) : 0;
+      var watchTilt = (frog.watchTimer > 0 && (frog.state === 'idle' || frog.state === 'blink') && !frogSleeping) ? ((frogOnRightSide ? -0.065 : 0.065) * clamp(frog.watchTimer, 0, 1)) : 0;
       drawSprite(ctx, st.bank.get(frogKey), frog.x + startleJit, frog.y, 0.86 * sqX * (frog.state === 'jump' ? frog.dir : 1), 0.86 * sqY, frogSleeping ? Math.sin(st.time * 1.1) * 0.04 : (startleJit * 0.03 + watchTilt), 0.96);
-      // 雷暴雨时青蛙用右侧小手举起荷叶伞（叶柄绕过脸颊外侧，完全不遮挡五官）
+      // 雨天/雷暴雨时青蛙用右侧小手稳稳举起荷叶伞（眨眼/蹲蓄力切换表情时保持打伞不消失）
       if (frogHasUmbrella) {
         ctx.save();
+        var crouchDip = frog.state === 'crouch' ? 2.6 : 0;
         var handX = frog.x + startleJit + 13.5 * sqX;
-        var handY = frog.y - 10.5 * sqY;
+        var handY = frog.y - 10.5 * sqY + crouchDip;
         var swayU = Math.sin(st.time * 4.2) * 0.055 + stormIntensity * 0.04;
         ctx.translate(handX, handY);
         ctx.rotate(swayU);
@@ -3470,7 +3471,7 @@
           frogX: frog ? frog.x : 0,
           frogY: frog ? frog.y : 0,
           frogOnComposer: frog ? !!frog.onComposer : false,
-          frogHasUmbrella: !!(frog && frog.state === 'idle' && stormIntensity > 0.35),
+          frogHasUmbrella: !!(frog && frog.state !== 'jump' && (stormIntensity > 0.35 || rainIntensity > 0.35)),
           frogEmotes: frogEmotes.length,
           hasDragonfly: !!dragonfly,
           dragonflyX: dragonfly ? dragonfly.x : 0,
